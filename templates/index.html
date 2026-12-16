@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CityCare Hospital — Reception AI Kiosk</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <div class="app-shell no-print">
+    <!-- Top Kiosk Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">+</div>
+        <div>
+          <h1>CityCare Hospital Reception AI</h1>
+          <p class="subtitle">Self-Service Front-Desk Kiosk &bull; PEAS &amp; 5-Stage AI Agent</p>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="live-pills">
+          <span class="pill">Open Slots: <strong id="topOpenSlots">--</strong></span>
+          <span class="pill">Avg Response: <strong id="topAvgMs">-- ms</strong></span>
+          <span class="pill status-online">Agent Online</span>
+        </div>
+        <label class="tts-toggle" title="Read AI replies aloud">
+          <input type="checkbox" id="ttsToggle" />
+          <span>Voice Replies</span>
+        </label>
+      </div>
+    </header>
+
+    <!-- Main Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="nav-btn active" data-tab="chat">1. 24/7 AI Query &amp; Voice Bot</button>
+      <button class="nav-btn" data-tab="register">2. Fast Registration</button>
+      <button class="nav-btn" data-tab="booking">3. Smart Booking &amp; Token</button>
+      <button class="nav-btn" data-tab="wayfinding">4. Auto Wayfinding</button>
+      <button class="nav-btn" data-tab="dashboard">5. Live Queue &amp; Metrics</button>
+    </nav>
+
+    <!-- TAB 1: AI QUERY BOT & 5-STAGE CYCLE -->
+    <main class="content">
+      <section id="tab-chat" class="tab-panel active">
+        <div class="chat-layout">
+          <!-- Left: Conversation & Sensors -->
+          <div class="card chat-card">
+            <div class="card-head">
+              <div>
+                <h2>AI Reception Assistant</h2>
+                <p class="muted">Type or speak symptoms, ask for directions, check tokens, or view doctor availability.</p>
+              </div>
+              <span class="badge" id="modelStatsBadge">Model Ready</span>
+            </div>
+
+            <div class="quick-chips">
+              <button class="quick-chip" data-query="I have fever and cough since yesterday">Fever &amp; cough</button>
+              <button class="quick-chip" data-query="I have a migraine and feel dizzy">Migraine &amp; dizziness</button>
+              <button class="quick-chip" data-query="Where is Cardiology department?">Find Cardiology</button>
+              <button class="quick-chip" data-query="Book an appointment for Orthopedics">Book Ortho slot</button>
+              <button class="quick-chip" data-query="What are hospital visiting hours and fees?">Fees &amp; hours</button>
+              <button class="quick-chip chip-danger" data-query="Severe chest pain and cannot breathe">Emergency test</button>
+            </div>
+
+            <div id="chatMessages" class="chat-messages">
+              <div class="msg bot">
+                <div class="msg-meta">Reception AI &bull; Ready</div>
+                <div class="msg-body">
+                  Welcome to CityCare Hospital. Tell me what you need—symptoms, doctor slots, directions, or token status—or tap the mic to speak.
+                </div>
+              </div>
+            </div>
+
+            <form id="chatForm" class="chat-input-bar">
+              <button type="button" id="voiceBtn" class="btn btn-outline" title="Speak your query">
+                Mic
+              </button>
+              <input
+                type="text"
+                id="chatInput"
+                placeholder="Ask e.g. 'My knee hurts after falling' or 'Where is ENT?'"
+                autocomplete="off"
+                required
+              />
+              <button type="submit" class="btn btn-primary">Send</button>
+            </form>
+            <div id="voiceStatus" class="voice-status"></div>
+          </div>
+
+          <!-- Right: Live 5-Stage AI Cycle + Stage 5 Feedback -->
+          <div class="side-stack">
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h3>5-Stage AI Operational Cycle</h3>
+                  <p class="muted">Live trace of the agent's last decision</p>
+                </div>
+              </div>
+              <div id="cycleStages" class="cycle-list">
+                <div class="cycle-empty">Send a query to watch the 5-stage loop execute in real time.</div>
+              </div>
+            </div>
+
+            <div class="card" id="feedbackCard">
+              <div class="card-head">
+                <div>
+                  <h3>Stage 5: Verified Feedback Loop</h3>
+                  <p class="muted">Correct a misclassified query to retrain the NLP model immediately.</p>
+                </div>
+              </div>
+
+              <div id="feedbackEmpty" class="muted small">
+                Ask the assistant a question first to enable live feedback training.
+              </div>
+
+              <div id="feedbackFormWrap" class="hidden">
+                <div class="fb-meta">
+                  <div><strong>Last Query:</strong> <span id="fbQueryText"></span></div>
+                  <div><strong>Predicted Intent:</strong> <span id="fbPredictedText" class="tag"></span></div>
+                </div>
+                <div class="form-row">
+                  <label for="fbCorrectSelect">Verified Correct Intent</label>
+                  <select id="fbCorrectSelect"></select>
+                </div>
+                <button type="button" id="fbSubmitBtn" class="btn btn-secondary full-width">
+                  Save Correction &amp; Retrain Agent
+                </button>
+                <div id="fbStatus" class="inline-alert"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: FAST REGISTRATION -->
+      <section id="tab-register" class="tab-panel">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Fast Digital Patient Registration</h2>
+                <p class="muted">Validated onboarding with zero form errors and instant Patient ID.</p>
+              </div>
+            </div>
+
+            <form id="registerForm" class="form-grid">
+              <div class="form-row span-2">
+                <label for="regName">Full Name</label>
+                <input type="text" id="regName" placeholder="e.g. Aarav Sharma" required />
+              </div>
+
+              <div class="form-row">
+                <label for="regAge">Age</label>
+                <input type="number" id="regAge" min="0" max="120" placeholder="e.g. 24" required />
+              </div>
+
+              <div class="form-row">
+                <label for="regGender">Gender</label>
+                <select id="regGender" required>
+                  <option value="">Select</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+
+              <div class="form-row">
+                <label for="regPhone">Mobile Number (10 digits)</label>
+                <input type="tel" id="regPhone" maxlength="10" placeholder="9876543210" required />
+              </div>
+
+              <div class="form-row">
+                <label for="regBlood">Blood Group</label>
+                <select id="regBlood" required>
+                  <option value="">Select</option>
+                  <option value="A+">A+</option>
+                  <option value="A-">A-</option>
+                  <option value="B+">B+</option>
+                  <option value="B-">B-</option>
+                  <option value="AB+">AB+</option>
+                  <option value="AB-">AB-</option>
+                  <option value="O+">O+</option>
+                  <option value="O-">O-</option>
+                  <option value="Unknown">Unknown</option>
+                </select>
+              </div>
+
+              <div class="form-row span-2">
+                <label for="regEmergency">Emergency Contact (10 digits)</label>
+                <input type="tel" id="regEmergency" maxlength="10" placeholder="9123456789" required />
+              </div>
+
+              <div class="span-2">
+                <button type="submit" class="btn btn-primary full-width">Register &amp; Generate Patient ID</button>
+              </div>
+            </form>
+
+            <div id="regAlert" class="inline-alert"></div>
+
+            <div id="patientIdCard" class="id-card hidden">
+              <div class="id-card-top">
+                <span class="id-badge">DIGITAL PATIENT ID</span>
+                <strong id="issuedCode">PAT-1001</strong>
+              </div>
+              <div class="id-card-body" id="issuedDetails"></div>
+              <button type="button" id="goToBookingBtn" class="btn btn-secondary full-width">
+                Proceed to Smart Booking &rarr;
+              </button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Recently Registered Patients</h3>
+                <p class="muted">Click any Patient ID to auto-fill Smart Booking.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Patient ID</th>
+                    <th>Name</th>
+                    <th>Age/Sex</th>
+                    <th>Phone</th>
+                    <th>Blood</th>
+                  </tr>
+                </thead>
+                <tbody id="recentPatientsBody">
+                  <tr><td colspan="5" class="muted center">No patients registered yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SMART BOOKING & TOKEN SLIP -->
+      <section id="tab-booking" class="tab-panel">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h2>Smart Conflict-Free Slot Booking</h2>
+                <p class="muted">Locked slots cannot be double-booked. Tokens generate automatically.</p>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-row span-2">
+                <label for="bookPatientInput">Patient ID (PAT-XXXX) or Registered Phone</label>
+                <div class="input-with-btn">
+                  <input type="text" id="bookPatientInput" placeholder="e.g. PAT-1001 or 9876543210" />
+                  <button type="button" id="lookupPatientBtn" class="btn btn-outline">Verify</button>
+                </div>
+                <div id="patientVerifyStatus" class="small muted"></div>
+              </div>
+
+              <div class="form-row span-2">
+                <label for="bookDeptSelect">Department</label>
+                <select id="bookDeptSelect"></select>
+              </div>
+
+              <div class="form-row span-2">
+                <label for="bookSymptoms">Symptoms / Visit Reason (optional)</label>
+                <input type="text" id="bookSymptoms" placeholder="e.g. Routine checkup, knee pain, fever" />
+              </div>
+            </div>
+
+            <div class="slots-section">
+              <div class="slots-header">
+                <h3>Available Doctor Slots</h3>
+                <span id="slotsCountLabel" class="muted small"></span>
+              </div>
+              <div id="slotsGrid" class="slots-grid"></div>
+            </div>
+
+            <div id="selectedSlotSummary" class="selected-banner hidden"></div>
+
+            <button type="button" id="confirmBookingBtn" class="btn btn-primary full-width" disabled>
+              Confirm Appointment &amp; Issue Queue Token
+            </button>
+            <div id="bookAlert" class="inline-alert"></div>
+          </div>
+
+          <!-- Generated Token Slip Preview -->
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Visit Slip &amp; Queue Token</h3>
+                <p class="muted">Actuator output: digital slip ready to print for the patient.</p>
+              </div>
+              <button type="button" id="printSlipBtn" class="btn btn-outline hidden">Print Slip</button>
+            </div>
+
+            <div id="receiptEmpty" class="empty-box">
+              Confirm a slot on the left to generate a live queue token and printable visit slip with directions.
+            </div>
+
+            <div id="receiptCard" class="receipt-card hidden"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: AUTO WAYFINDING -->
+      <section id="tab-wayfinding" class="tab-panel">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>Automated Hospital Wayfinding</h2>
+              <p class="muted">Verified floor, wing, room numbers, hours, and turn-by-turn routes from the main lobby.</p>
+            </div>
+            <input type="text" id="wayfindingSearch" class="search-input" placeholder="Search department or floor..." />
+          </div>
+          <div id="wayfindingGrid" class="wayfinding-grid"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: LIVE QUEUE & PEAS METRICS -->
+      <section id="tab-dashboard" class="tab-panel">
+        <!-- KPI Strip -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Registered Patients</span>
+            <strong id="dashPatients">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Confirmed Bookings</span>
+            <strong id="dashBookings">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Open Doctor Slots</span>
+            <strong id="dashOpenSlots">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">AI Queries Handled</span>
+            <strong id="dashQueries">0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Avg AI Latency</span>
+            <strong id="dashAvgMs">0 ms</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Feedback Retrains</span>
+            <strong id="dashFeedback">0</strong>
+          </div>
+        </div>
+
+        <!-- Token Lookup + Live Department Queue -->
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Live Department Queue Board</h3>
+                <p class="muted">Real-time active tokens, open slots, and estimated wait times.</p>
+              </div>
+              <button type="button" id="refreshDashBtn" class="btn btn-outline">Refresh</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Department</th>
+                    <th>Location</th>
+                    <th>Waiting</th>
+                    <th>Open Slots</th>
+                    <th>Est. Wait</th>
+                  </tr>
+                </thead>
+                <tbody id="queueTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Quick Token Lookup &amp; Reprint</h3>
+                <p class="muted">Enter a token like <code>GEN-001</code> to view details or reprint the slip.</p>
+              </div>
+            </div>
+            <div class="input-with-btn">
+              <input type="text" id="tokenLookupInput" placeholder="Enter token (e.g. GEN-001)" />
+              <button type="button" id="tokenLookupBtn" class="btn btn-primary">Search</button>
+            </div>
+            <div id="tokenLookupResult" class="lookup-result"></div>
+
+            <div class="peas-box">
+              <h4>PEAS Architecture Active Status</h4>
+              <ul>
+                <li><strong>P (Performance):</strong> Verified DB info, conflict-free slots, sub-50ms routing</li>
+                <li><strong>E (Environment):</strong> Lobby kiosk, 8 care units, 10 doctors, SQLite data core</li>
+                <li><strong>A (Actuators):</strong> Screen + voice replies, tokens, wayfinding, printed slips</li>
+                <li><strong>S (Sensors):</strong> Touch/keyboard UI, Web Speech mic, live database feeds</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent Appointments & Feedback History -->
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Recent Bookings &amp; Queue Tokens</h3>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Token</th>
+                    <th>Patient</th>
+                    <th>Department</th>
+                    <th>Doctor &amp; Room</th>
+                    <th>Slot</th>
+                    <th>Slip</th>
+                  </tr>
+                </thead>
+                <tbody id="recentApptsBody">
+                  <tr><td colspan="6" class="muted center">No appointments booked yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Stage 5 Feedback Learning Log</h3>
+                <p class="muted">Verified human corrections folded into the ML model.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Query</th>
+                    <th>Predicted</th>
+                    <th>Corrected To</th>
+                  </tr>
+                </thead>
+                <tbody id="feedbackLogBody">
+                  <tr><td colspan="3" class="muted center">No feedback corrections submitted yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Dedicated Print-Only Visit Slip Container -->
+  <div id="printContainer" class="print-only"></div>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
