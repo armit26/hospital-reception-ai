@@ -40,12 +40,17 @@ BASE_TRAINING_DATA = [
     ("severe burn injury trauma", "emergency"),
     ("call emergency doctor immediately", "emergency"),
     ("where is emergency room trauma bay", "emergency"),
+    ("bad road accident head injury bleeding", "emergency"),
+    ("collapsed on the floor not responding", "emergency"),
 
     # Symptom triage
     ("i have high fever and body ache", "symptom_triage"),
     ("cough cold sore throat since two days", "symptom_triage"),
     ("my knee hurts after falling joint pain", "symptom_triage"),
+    ("i fell down the stairs and hurt my leg", "symptom_triage"),
+    ("twisted my ankle while walking swollen foot", "symptom_triage"),
     ("back pain and shoulder fracture check", "symptom_triage"),
+    ("i think my arm or wrist is broken", "symptom_triage"),
     ("skin rash itching allergy red spots", "symptom_triage"),
     ("acne hair fall dermatologist needed", "symptom_triage"),
     ("ear pain hearing problem sinus blockage", "symptom_triage"),
@@ -54,6 +59,8 @@ BASE_TRAINING_DATA = [
     ("mild chest tightness blood pressure palpitations", "symptom_triage"),
     ("which department should i visit for stomach pain", "symptom_triage"),
     ("i feel dizzy and have numbness in fingers", "symptom_triage"),
+    ("feeling nauseous vomiting and weak", "symptom_triage"),
+    ("slipped and hurt my back badly", "symptom_triage"),
 
     # Book appointment
     ("i want to book an appointment", "book_appointment"),
@@ -111,16 +118,19 @@ BASE_TRAINING_DATA = [
 DEPARTMENT_KEYWORDS = {
     "Emergency & Trauma": [
         "emergency", "trauma", "accident", "bleeding", "unconscious",
-        "fainted", "heart attack", "stroke", "cannot breathe", "breathing trouble",
-        "severe chest pain", "burn", "urgent",
+        "fainted", "collapsed", "heart attack", "stroke", "cannot breathe",
+        "can't breathe", "breathing trouble", "severe chest pain", "burn",
+        "head injury", "urgent",
     ],
     "Cardiology": [
         "cardiology", "cardiologist", "heart", "chest", "blood pressure",
         "bp", "palpitation", "ecg", "cardiac",
     ],
     "Orthopedics": [
-        "orthopedic", "orthopedics", "ortho", "bone", "fracture", "joint",
-        "knee", "back pain", "spine", "shoulder", "sprain", "x-ray",
+        "orthopedic", "orthopedics", "ortho", "bone", "fracture", "broken",
+        "joint", "knee", "back pain", "spine", "shoulder", "sprain", "x-ray",
+        "fell", "fall", "falling", "stairs", "slipped", "ankle", "wrist",
+        "leg", "arm", "twisted", "swollen", "injury", "injured",
     ],
     "Pediatrics": [
         "pediatric", "pediatrics", "pediatrician", "child", "baby",
@@ -139,14 +149,15 @@ DEPARTMENT_KEYWORDS = {
     ],
     "General Medicine": [
         "general medicine", "general", "fever", "cold", "cough", "flu",
-        "body ache", "weakness", "stomach", "vomit", "infection", "checkup", "opd",
+        "body ache", "weakness", "stomach", "vomit", "vomiting", "nausea",
+        "infection", "checkup", "opd",
     ],
 }
 
 EMERGENCY_TRIGGERS = [
-    "heart attack", "heavy bleeding", "unconscious", "fainted",
+    "heart attack", "heavy bleeding", "unconscious", "fainted", "collapsed",
     "cannot breathe", "can't breathe", "stroke", "severe chest pain",
-    "accident", "trauma", "emergency",
+    "head injury", "accident", "trauma", "emergency",
 ]
 
 
@@ -167,7 +178,7 @@ class HospitalReceptionAgent:
 
         # Upweight verified human feedback so corrections take effect immediately
         for row in feedback_rows:
-            for _ in range(3):
+            for _ in range(6):
                 texts.append(row["user_query"])
                 labels.append(row["corrected_intent"])
 
@@ -204,7 +215,18 @@ class HospitalReceptionAgent:
         probs = self.pipeline.predict_proba([text_lower])[0]
         classes = self.pipeline.classes_
         best_idx = int(probs.argmax())
-        return str(classes[best_idx]), round(float(probs[best_idx]), 2)
+        intent = str(classes[best_idx])
+        confidence = round(float(probs[best_idx]), 2)
+
+        # If ML confidence is low but a clinical department/injury keyword matched, route smartly
+        if confidence < 0.35:
+            dept = self._detect_department(text_lower)
+            if dept == "Emergency & Trauma":
+                return "emergency", 0.85
+            if dept:
+                return "symptom_triage", 0.72
+
+        return intent, confidence
 
     def process_query(self, raw_query, sensor_type="text"):
         """Execute the 5-Stage AI Operational Cycle: Input -> Processing -> Decision -> Action -> Feedback."""
@@ -219,7 +241,7 @@ class HospitalReceptionAgent:
                 "suggested_tab": None,
                 "department": None,
                 "slots": [],
-                "cycle": {},
+                "cycle": [],
             }
 
         # STAGE 1: INPUT (Perceive)
@@ -255,7 +277,16 @@ class HospitalReceptionAgent:
         decision_detail = ""
         action_detail = ""
 
-        if intent == "greeting":
+        if confidence < 0.25 and not detected_dept_name and not detected_token:
+            decision_detail = "Confidence below 25% threshold with no clear entity; avoided guessing."
+            reply = (
+                "I'm not fully sure how to route that request yet. Could you share your symptoms "
+                "(e.g., fever, leg injury, chest pain), the department you need, or whether you want "
+                "to book a slot or find directions? You can also tag the correct category in Stage 5 Feedback so I learn this phrase."
+            )
+            action_detail = "Requested clarification and invited Stage 5 feedback training."
+
+        elif intent == "greeting":
             decision_detail = "No database lock needed; ready to route patient to reception modules."
             reply = (
                 "Welcome to Hospital Reception Assistant AI. I can help you register as a patient, "
@@ -453,10 +484,11 @@ if __name__ == "__main__":
     agent = HospitalReceptionAgent()
 
     test_queries = [
+        "I fell down the stairs",
         "I have a migraine and feel dizzy",
         "Where is the cardiology department?",
-        "Book an appointment for orthopedics",
         "Severe chest pain and cannot breathe!",
+        "random gibberish xyz",
     ]
 
     for q in test_queries:
