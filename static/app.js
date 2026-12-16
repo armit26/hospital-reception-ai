@@ -413,7 +413,7 @@ function buildReceiptHtml(r) {
   return `
     <div class="receipt-header">
       <div>
-        <strong>CityCare Hospital — OPD Visit Slip</strong>
+        <strong>Hospital Reception Assistant AI — OPD Visit Slip</strong>
         <div class="small muted">Issued: ${escapeHtml(r.booked_at)}</div>
       </div>
       <div class="receipt-token">${escapeHtml(r.token_number)}</div>

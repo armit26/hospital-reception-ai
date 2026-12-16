@@ -258,7 +258,7 @@ class HospitalReceptionAgent:
         if intent == "greeting":
             decision_detail = "No database lock needed; ready to route patient to reception modules."
             reply = (
-                "Welcome to CityCare Hospital Reception AI. I can help you register as a patient, "
+                "Welcome to Hospital Reception Assistant AI. I can help you register as a patient, "
                 "route symptoms to the right department, book a live doctor slot, check queue wait times, "
                 "or guide you to any wing. How can I help you today?"
             )
