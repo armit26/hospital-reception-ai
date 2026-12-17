@@ -35,7 +35,7 @@ hospital-reception-ai/
 ├── app.py                # Flask routes, PIN session auth, security headers
 ├── ai_agent.py           # NLP intent classifier, 5-stage loop, feedback retraining
 ├── database.py           # SQLite tables, atomic slot locking, masking, erasure
-├── test_app.py           # 15 unit, privacy, PIN, and 50-patient stress tests
+├── test_app.py           # Automated unit, privacy, and booking test suite
 ├── requirements.txt      # Python package list
 ├── templates/
 │   └── index.html        # Main kiosk interface
@@ -56,7 +56,7 @@ hospital-reception-ai/
 
 ```bash
 # 1. Clone the GitHub repository to your computer
-git clone [https://github.com/armit26/hospital-reception-ai.git](https://github.com/armit26/hospital-reception-ai.git)
+git clone https://github.com/armit26/hospital-reception-ai.git
 
 # 2. Move into the project folder
 cd hospital-reception-ai
@@ -84,7 +84,7 @@ python app.py
 
 ```powershell
 # 1. Clone the GitHub repository to your computer
-git clone [https://github.com/armit26/hospital-reception-ai.git](https://github.com/armit26/hospital-reception-ai.git)
+git clone https://github.com/armit26/hospital-reception-ai.git
 
 # 2. Move into the project folder
 cd hospital-reception-ai
@@ -113,7 +113,7 @@ python app.py
 
 ```bat
 :: 1. Clone the GitHub repository to your computer
-git clone [https://github.com/armit26/hospital-reception-ai.git](https://github.com/armit26/hospital-reception-ai.git)
+git clone https://github.com/armit26/hospital-reception-ai.git
 
 :: 2. Move into the project folder
 cd hospital-reception-ai
@@ -137,16 +137,16 @@ python app.py
 Once the server starts, open your browser and go to:
 
 ```text
-[http://127.0.0.1:5001](http://127.0.0.1:5001)
+http://127.0.0.1:5001
 ```
 
 Press `Ctrl + C` in the terminal whenever you want to stop the server.
 
-## Run the Automated Test Suite
+## Run Tests
 
 With your virtual environment activated, run:
 
 ```bash
-# Runs all 15 unit, security, privacy, custom PIN, and 50-patient stress tests
+# Runs the automated test suite covering routing, privacy, staff auth, and slot locking
 python test_app.py
 ```
