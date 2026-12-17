@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hospital Reception Assistant AI</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='5') }}" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='8') }}" />
 </head>
 <body>
   <div class="aurora-stage no-print" aria-hidden="true">
@@ -34,10 +34,10 @@
         </div>
       </div>
 
-      <button type="button" id="openCmdBtn" class="cmd-trigger" title="Quick Command Palette (Cmd+K)">
+      <button type="button" id="openCmdBtn" class="cmd-trigger" title="Quick Search (Ctrl+K / Cmd+K)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <span>Quick Search...</span>
-        <kbd>⌘K</kbd>
+        <kbd id="cmdShortcutKey">Ctrl K</kbd>
       </button>
 
       <nav class="dock-nav" role="tablist">
@@ -527,61 +527,101 @@
                 <div class="hud-right">
                   <span id="mapWalkBadge" class="walk-pill mono hidden">~1 min walk</span>
                   <span id="mapRouteBanner" class="route-pill">Start: Main Reception Lobby (GF)</span>
+                  <button type="button" id="mapReplayBtn" class="btn btn-outline btn-sm hidden">Replay Route</button>
                   <button type="button" id="mapQuickBookBtn" class="btn btn-primary btn-sm hidden">Book Here &rarr;</button>
                 </div>
               </div>
 
-              <svg id="hospitalFloorSvg" viewBox="0 0 860 276" class="floor-svg" role="img" aria-label="Hospital Wing Blueprint">
+              <svg id="hospitalFloorSvg" viewBox="0 0 900 308" class="floor-svg" role="img" aria-label="Hospital Architectural Blueprint">
                 <defs>
-                  <filter id="neonGlow" x="-20%" y="-20%" width="140%" height="140%">
-                    <feGaussianBlur stdDeviation="3" result="blur"/>
+                  <pattern id="archGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+                    <path d="M 24 0 L 0 0 0 24" fill="none" stroke="currentColor" stroke-opacity="0.045" stroke-width="1"/>
+                  </pattern>
+                  <filter id="routeGlow" x="-25%" y="-25%" width="150%" height="150%">
+                    <feGaussianBlur stdDeviation="3.5" result="blur"/>
                     <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
                   </filter>
                 </defs>
-                <rect class="svg-shell" x="10" y="10" width="840" height="256" rx="22" stroke-width="1.8"/>
-                <rect class="svg-corridor" x="276" y="100" width="308" height="48" rx="12"/>
-                <text class="svg-corridor-txt" x="430" y="128" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.06em">CENTRAL ATRIUM &bull; ELEVATORS A / B</text>
 
+                <!-- Architectural Building Shell & Subtle Blueprint Grid -->
+                <rect class="svg-shell" x="10" y="10" width="880" height="288" rx="22" stroke-width="1.6"/>
+                <rect x="12" y="12" width="876" height="284" rx="20" fill="url(#archGrid)" class="svg-grid-tint"/>
+
+                <!-- Dedicated Open Walkways (Cross Corridor + Main Lobby) -->
+                <path class="svg-walkway" d="M 236 130 H 664 V 166 H 478 V 256 H 422 V 166 H 236 Z" rx="10"/>
+
+                <!-- Elevator Pods (Positioned cleanly ABOVE the horizontal walkway lane) -->
+                <g class="elev-pod" data-elev="A">
+                  <rect x="288" y="104" width="96" height="26" rx="8"/>
+                  <text x="336" y="121" text-anchor="middle" font-size="10" font-weight="700">ELEVATOR A</text>
+                </g>
+                <g class="elev-pod" data-elev="B">
+                  <rect x="516" y="104" width="96" height="26" rx="8"/>
+                  <text x="564" y="121" text-anchor="middle" font-size="10" font-weight="700">ELEVATOR B</text>
+                </g>
+
+                <!-- North Wing -->
                 <g class="map-zone clickable-zone" data-wing="North Wing">
-                  <rect x="276" y="24" width="308" height="62" rx="14" stroke-width="1.8"/>
-                  <text class="zone-title" x="430" y="49" text-anchor="middle" font-size="13" font-weight="700">NORTH WING</text>
-                  <text class="zone-sub" x="430" y="68" text-anchor="middle" font-size="11">2F Cardiology &bull; 3F Neurology</text>
+                  <rect x="274" y="24" width="352" height="72" rx="14" stroke-width="1.8"/>
+                  <line class="door-gap" x1="432" y1="96" x2="468" y2="96" stroke-width="4"/>
+                  <text class="zone-title" x="450" y="53" text-anchor="middle" font-size="13" font-weight="800">NORTH WING</text>
+                  <text class="zone-sub" x="450" y="72" text-anchor="middle" font-size="11">2F Cardiology &bull; 3F Neurology</text>
                 </g>
 
+                <!-- West Wing -->
                 <g class="map-zone clickable-zone" data-wing="West Wing">
-                  <rect x="26" y="24" width="230" height="192" rx="14" stroke-width="1.8"/>
-                  <text class="zone-title" x="141" y="106" text-anchor="middle" font-size="13" font-weight="700">WEST WING</text>
-                  <text class="zone-sub" x="141" y="126" text-anchor="middle" font-size="11">1F Orthopedics &amp; X-Ray</text>
-                  <text class="zone-sub" x="141" y="144" text-anchor="middle" font-size="10">Ramp &amp; Elevator B Access</text>
+                  <rect x="26" y="24" width="210" height="212" rx="14" stroke-width="1.8"/>
+                  <line class="door-gap" x1="236" y1="132" x2="236" y2="164" stroke-width="4"/>
+                  <text class="zone-title" x="131" y="114" text-anchor="middle" font-size="13" font-weight="800">WEST WING</text>
+                  <text class="zone-sub" x="131" y="135" text-anchor="middle" font-size="11">1F Orthopedics &amp; X-Ray</text>
+                  <text class="zone-sub" x="131" y="153" text-anchor="middle" font-size="10">Ramp &amp; Elevator B</text>
                 </g>
 
+                <!-- East Wing -->
                 <g class="map-zone clickable-zone" data-wing="East Wing">
-                  <rect x="604" y="24" width="230" height="192" rx="14" stroke-width="1.8"/>
-                  <text class="zone-title" x="719" y="98" text-anchor="middle" font-size="13" font-weight="700">EAST WING</text>
-                  <text class="zone-sub" x="719" y="118" text-anchor="middle" font-size="11">GF General Medicine</text>
-                  <text class="zone-sub" x="719" y="136" text-anchor="middle" font-size="11">1F Pediatrics &bull; 3F Dermatology</text>
+                  <rect x="664" y="24" width="210" height="212" rx="14" stroke-width="1.8"/>
+                  <line class="door-gap" x1="664" y1="132" x2="664" y2="164" stroke-width="4"/>
+                  <text class="zone-title" x="769" y="108" text-anchor="middle" font-size="13" font-weight="800">EAST WING</text>
+                  <text class="zone-sub" x="769" y="128" text-anchor="middle" font-size="11">GF General Medicine</text>
+                  <text class="zone-sub" x="769" y="146" text-anchor="middle" font-size="11">1F Pediatrics &bull; 3F Derm</text>
                 </g>
 
+                <!-- South Entrance (Emergency) -->
                 <g class="map-zone zone-emergency clickable-zone" data-wing="South Entrance">
-                  <rect x="276" y="162" width="148" height="54" rx="14" stroke-width="1.8"/>
-                  <text class="zone-title-emg" x="350" y="184" text-anchor="middle" font-size="11.5" font-weight="700">SOUTH ENTRANCE</text>
-                  <text class="zone-sub-emg" x="350" y="202" text-anchor="middle" font-size="10.5">GF Emergency 24/7</text>
+                  <rect x="274" y="172" width="148" height="64" rx="14" stroke-width="1.8"/>
+                  <line class="door-gap-emg" x1="422" y1="188" x2="422" y2="220" stroke-width="4"/>
+                  <text class="zone-title-emg" x="348" y="199" text-anchor="middle" font-size="11.5" font-weight="800">SOUTH ENTRANCE</text>
+                  <text class="zone-sub-emg" x="348" y="217" text-anchor="middle" font-size="10.5">GF Emergency 24/7</text>
                 </g>
 
+                <!-- South Wing (ENT) -->
                 <g class="map-zone clickable-zone" data-wing="South Wing">
-                  <rect x="436" y="162" width="148" height="54" rx="14" stroke-width="1.8"/>
-                  <text class="zone-title" x="510" y="184" text-anchor="middle" font-size="11.5" font-weight="700">SOUTH WING</text>
-                  <text class="zone-sub" x="510" y="202" text-anchor="middle" font-size="10.5">2F ENT &amp; Audiology</text>
+                  <rect x="478" y="172" width="148" height="64" rx="14" stroke-width="1.8"/>
+                  <line class="door-gap" x1="478" y1="188" x2="478" y2="220" stroke-width="4"/>
+                  <text class="zone-title" x="552" y="199" text-anchor="middle" font-size="11.5" font-weight="800">SOUTH WING</text>
+                  <text class="zone-sub" x="552" y="217" text-anchor="middle" font-size="10.5">2F ENT &amp; Audiology</text>
                 </g>
 
-                <path id="animatedRoutePath" class="route-path hidden" d="" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" filter="url(#neonGlow)"/>
-                <circle id="routeDestDot" class="route-dot hidden" cx="430" cy="124" r="6" filter="url(#neonGlow)"/>
+                <!-- Layered Navigation Route (Halo Ribbon + Smooth Draw Line + Gliding Walker Orb) -->
+                <g id="navRouteGroup" class="hidden">
+                  <path id="routeHaloPath" class="route-halo" d="" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path id="animatedRoutePath" class="route-solid" d="" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle id="routeStartPin" class="route-start-pin" cx="450" cy="256" r="5"/>
+                  <circle id="routeDestRipple" class="route-dest-ripple" cx="450" cy="148" r="14"/>
+                  <circle id="routeDestDot" class="route-dest-pin" cx="450" cy="148" r="6.5" filter="url(#routeGlow)"/>
+                  <circle id="routeWalker" class="route-walker" r="5.5" filter="url(#routeGlow)">
+                    <animateMotion id="walkerMotion" dur="2.2s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.2 1"/>
+                  </circle>
+                </g>
 
-                <g>
-                  <rect x="320" y="228" width="220" height="26" rx="13" fill="#0d9488"/>
-                  <text x="430" y="245" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff" letter-spacing="0.06em">YOU ARE HERE: RECEPTION</text>
+                <!-- Reception Start Desk -->
+                <g class="reception-desk">
+                  <rect x="342" y="256" width="216" height="28" rx="14"/>
+                  <circle cx="360" cy="270" r="4" fill="#c59f6d"/>
+                  <text x="456" y="274" text-anchor="middle" font-size="10.5" font-weight="800" letter-spacing="0.06em">MAIN RECEPTION DESK</text>
                 </g>
               </svg>
+              <div id="routeStepsBar" class="route-steps-bar hidden"></div>
             </div>
 
             <div id="wayfindingGrid" class="wayfinding-grid"></div>
@@ -722,6 +762,6 @@
   <div id="toastContainer" class="toast-container no-print" aria-live="polite"></div>
   <div id="printContainer" class="print-only"></div>
 
-  <script src="{{ url_for('static', filename='app.js', v='5') }}"></script>
+  <script src="{{ url_for('static', filename='app.js', v='8') }}"></script>
 </body>
 </html>

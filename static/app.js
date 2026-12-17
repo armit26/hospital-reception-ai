@@ -16,11 +16,36 @@ const state = {
 };
 
 const WING_PATHS = {
-  "North Wing": { d: "M 430 228 L 430 124 L 430 86", x: 430, y: 86, emg: false, walk: "Elevator A • ~2 min" },
-  "West Wing": { d: "M 430 228 L 430 124 L 256 124", x: 256, y: 124, emg: false, walk: "Ramp / Elev B • ~1.5 min" },
-  "East Wing": { d: "M 430 228 L 430 124 L 604 124", x: 604, y: 124, emg: false, walk: "East Corridor • ~1 min" },
-  "South Wing": { d: "M 430 228 L 430 189 L 436 189", x: 478, y: 189, emg: false, walk: "Elevator B • ~2 min" },
-  "South Entrance": { d: "M 430 228 L 430 189 L 404 189", x: 382, y: 189, emg: true, walk: "Immediate • 20 sec" },
+  "North Wing": {
+    d: "M 450 256 L 450 96",
+    x: 450, y: 96, emg: false, elev: "A",
+    walk: "Elevator A • ~2 min",
+    transit: "Walk straight up Central Atrium & take Elevator A",
+  },
+  "West Wing": {
+    d: "M 450 256 L 450 162 Q 450 148 436 148 L 236 148",
+    x: 236, y: 148, emg: false, elev: "B",
+    walk: "Ramp / Elev B • ~1.5 min",
+    transit: "Head straight, turn left into West Corridor (Elev B / Ramp)",
+  },
+  "East Wing": {
+    d: "M 450 256 L 450 162 Q 450 148 464 148 L 664 148",
+    x: 664, y: 148, emg: false, elev: "A",
+    walk: "East Corridor • ~1 min",
+    transit: "Walk past Main Lobby, turn right into East Wing corridor",
+  },
+  "South Wing": {
+    d: "M 450 256 L 450 216 Q 450 204 462 204 L 478 204",
+    x: 478, y: 204, emg: false, elev: "B",
+    walk: "Elevator B • ~2 min",
+    transit: "Take Elevator B from South Atrium to South Wing",
+  },
+  "South Entrance": {
+    d: "M 450 256 L 450 216 Q 450 204 438 204 L 422 204",
+    x: 422, y: 204, emg: true, elev: null,
+    walk: "Immediate • 20 sec",
+    transit: "Turn sharp left through the red Emergency double doors",
+  },
 };
 
 function escapeHtml(str) {
@@ -57,60 +82,55 @@ function startPlasmaOrb() {
   const cy = h / 2;
   let t = 0;
 
-  const palettes = {
-    idle: ["#14b8a6", "#38bdf8", "#818cf8"],
-    thinking: ["#818cf8", "#38bdf8", "#c084fc"],
-    listening: ["#ef4444", "#f97316", "#fb7185"],
-    emergency: ["#ef4444", "#dc2626", "#facc15"],
-  };
-
   function render() {
     const mode = state.orbMode || "idle";
-    const speed = mode === "thinking" ? 0.08 : mode === "listening" ? 0.095 : mode === "emergency" ? 0.11 : 0.032;
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const primary = mode === "emergency" || mode === "listening"
+      ? "#b42318"
+      : (isDark ? "#63b099" : "#164e43");
+    const accent = mode === "emergency" || mode === "listening"
+      ? "#e07a5f"
+      : "#c59f6d";
+
+    const speed = mode === "listening" ? 0.075 : mode === "thinking" ? 0.065 : mode === "emergency" ? 0.09 : 0.025;
     t += speed;
-    const cols = palettes[mode] || palettes.idle;
 
     ctx.clearRect(0, 0, w, h);
 
-    const glow = ctx.createRadialGradient(cx, cy, 12, cx, cy, 62);
-    glow.addColorStop(0, cols[0] + "aa");
-    glow.addColorStop(0.55, cols[1] + "35");
-    glow.addColorStop(1, "transparent");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, h);
-
-    for (let layer = 0; layer < 3; layer++) {
+    // Subtle expanding architectural rings
+    for (let i = 0; i < 3; i++) {
+      const phase = ((t * 0.45 + i * 0.33) % 1);
+      const r = 18 + phase * 38;
       ctx.beginPath();
-      const baseR = 28 - layer * 4;
-      const amp = mode === "listening" || mode === "emergency" ? 6.5 : mode === "thinking" ? 5 : 3.2;
-      for (let a = 0; a <= Math.PI * 2 + 0.08; a += 0.12) {
-        const wave =
-          Math.sin(a * (3 + layer) + t * (1.2 + layer * 0.4)) * amp +
-          Math.cos(a * 2 - t * 1.4) * (amp * 0.55);
-        const r = baseR + wave;
-        const x = cx + Math.cos(a) * r;
-        const y = cy + Math.sin(a) * r;
-        if (a === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-      const grad = ctx.createLinearGradient(cx - 32, cy - 32, cx + 32, cy + 32);
-      grad.addColorStop(0, cols[layer % 3]);
-      grad.addColorStop(1, cols[(layer + 1) % 3]);
-      ctx.fillStyle = grad;
-      ctx.globalAlpha = 0.58 + layer * 0.14;
-      ctx.fill();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = i === 1 ? accent : primary;
+      ctx.globalAlpha = (1 - phase) * 0.42;
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
 
-    ctx.globalAlpha = 0.72;
-    const spec = ctx.createRadialGradient(cx - 10, cy - 11, 1, cx - 8, cy - 9, 16);
-    spec.addColorStop(0, "#ffffff");
-    spec.addColorStop(1, "transparent");
-    ctx.fillStyle = spec;
+    // Precision inner dial arc
+    ctx.globalAlpha = 0.85;
     ctx.beginPath();
-    ctx.arc(cx, cy, 26, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(cx, cy, 24, t, t + Math.PI * 1.15);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = "round";
+    ctx.stroke();
+
+    // Solid botanical core dot
+    const coreR = 12 + Math.sin(t * 2) * (mode === "idle" ? 1.2 : 3);
     ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+    ctx.fillStyle = primary;
+    ctx.fill();
+
+    // Tiny crisp center pin
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = isDark ? "#181816" : "#faf8f4";
+    ctx.fill();
 
     requestAnimationFrame(render);
   }
@@ -133,7 +153,7 @@ function fireConfetti() {
   const ctx = canvas.getContext("2d");
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
-  const colors = ["#14b8a6", "#38bdf8", "#818cf8", "#34d399", "#fbbf24", "#f472b6"];
+  const colors = ["#164e43", "#c59f6d", "#b8563a", "#2d6a4f", "#d4b07f", "#3f3e3a"];
   const pieces = Array.from({ length: 80 }, () => ({
     x: canvas.width * (0.35 + Math.random() * 0.3),
     y: canvas.height * 0.42,
@@ -207,11 +227,11 @@ function startLiveClock() {
   setInterval(tick, 15000);
 }
 
-function initTheme() { applyTheme(localStorage.getItem("kioskThemeV5") || "dark"); }
+function initTheme() { applyTheme(localStorage.getItem("kioskThemeV6") || "light"); }
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
-  localStorage.setItem("kioskThemeV5", theme);
-  document.getElementById("themeLabel").textContent = theme === "dark" ? "Daylight" : "Midnight";
+  localStorage.setItem("kioskThemeV6", theme);
+  document.getElementById("themeLabel").textContent = theme === "dark" ? "Light" : "Dark";
 }
 
 function setOrbState(mode, subtitleText) {
@@ -246,7 +266,7 @@ function renderCmdResults(query) {
     { group: "Modules", title: "Interactive Floor Blueprint", sub: "Trace animated routes from Reception", action: () => switchTab("wayfinding") },
     { group: "Modules", title: "Live Queue & PEAS Command Center", sub: "Wait times, capacity & feedback log", action: () => switchTab("dashboard") },
     { group: "Actions", title: state.isStaff ? "Lock Kiosk (Public Mode)" : "Unlock Reception Staff Mode (PIN)", sub: "Toggle role-based access", action: () => (state.isStaff ? handleStaffLogout() : openStaffModal()) },
-    { group: "Actions", title: "Switch Midnight / Daylight Theme", sub: "Toggle workspace theme", action: () => applyTheme((document.documentElement.getAttribute("data-theme") || "dark") === "dark" ? "light" : "dark") },
+    { group: "Actions", title: "Switch Midnight / Daylight Theme", sub: "Toggle workspace theme", action: () => applyTheme((document.documentElement.getAttribute("data-theme") || "light") === "dark" ? "light" : "dark") },
   ];
 
   state.departments.forEach((d) => {
@@ -1093,36 +1113,94 @@ async function confirmBooking() {
 
 function highlightBlueprint(dept) {
   const zones = document.querySelectorAll("#hospitalFloorSvg .map-zone");
+  const elevs = document.querySelectorAll("#hospitalFloorSvg .elev-pod");
+  const routeGroup = document.getElementById("navRouteGroup");
+  const haloEl = document.getElementById("routeHaloPath");
   const pathEl = document.getElementById("animatedRoutePath");
   const dotEl = document.getElementById("routeDestDot");
+  const rippleEl = document.getElementById("routeDestRipple");
+  const walkerMotion = document.getElementById("walkerMotion");
   const quickBookBtn = document.getElementById("mapQuickBookBtn");
+  const replayBtn = document.getElementById("mapReplayBtn");
   const walkBadge = document.getElementById("mapWalkBadge");
+  const stepsBar = document.getElementById("routeStepsBar");
 
   zones.forEach((z) => z.classList.remove("active-zone"));
+  elevs.forEach((e) => e.classList.remove("elev-active"));
+
   if (!dept) {
-    pathEl.classList.add("hidden"); dotEl.classList.add("hidden");
-    quickBookBtn.classList.add("hidden"); walkBadge.classList.add("hidden");
+    routeGroup.classList.add("hidden");
+    quickBookBtn.classList.add("hidden");
+    replayBtn.classList.add("hidden");
+    walkBadge.classList.add("hidden");
+    stepsBar.classList.add("hidden");
     document.getElementById("mapFloorTitle").textContent = "Select any Wing or Department to Trace Path";
     document.getElementById("mapRouteBanner").textContent = "Start: Main Reception Lobby (GF)";
     return;
   }
 
   zones.forEach((z) => { if (z.dataset.wing === dept.wing) z.classList.add("active-zone"); });
+
   const route = WING_PATHS[dept.wing];
   if (route) {
+    if (route.elev && dept.floor !== "Ground Floor") {
+      elevs.forEach((e) => { if (e.dataset.elev === route.elev) e.classList.add("elev-active"); });
+    }
+
+    routeGroup.classList.remove("hidden", "emg-route");
+    if (route.emg) routeGroup.classList.add("emg-route");
+
+    haloEl.setAttribute("d", route.d);
     pathEl.setAttribute("d", route.d);
-    pathEl.classList.remove("hidden", "emg-path");
-    dotEl.setAttribute("cx", route.x); dotEl.setAttribute("cy", route.y);
-    dotEl.classList.remove("hidden", "emg-dot");
-    if (route.emg) { pathEl.classList.add("emg-path"); dotEl.classList.add("emg-dot"); }
-    walkBadge.textContent = route.walk;
+    dotEl.setAttribute("cx", route.x);
+    dotEl.setAttribute("cy", route.y);
+    rippleEl.setAttribute("cx", route.x);
+    rippleEl.setAttribute("cy", route.y);
+
+    // Smooth stroke draw-in animation
+    const len = pathEl.getTotalLength ? pathEl.getTotalLength() : 320;
+    pathEl.style.transition = "none";
+    pathEl.style.strokeDasharray = `${len}`;
+    pathEl.style.strokeDashoffset = `${len}`;
+    pathEl.getBoundingClientRect();
+    pathEl.style.transition = "stroke-dashoffset 0.72s cubic-bezier(0.22, 1, 0.36, 1)";
+    pathEl.style.strokeDashoffset = "0";
+
+    // Sync gliding walker orb along the exact SVG curve
+    walkerMotion.setAttribute("path", route.d);
+    if (walkerMotion.beginElement) {
+      try { walkerMotion.beginElement(); } catch (_) {}
+    }
+
+    walkBadge.textContent = dept.floor === "Ground Floor" && !route.emg ? "Ground Floor • ~1 min" : route.walk;
     walkBadge.classList.remove("hidden");
+
+    const transitStep = dept.floor === "Ground Floor"
+      ? route.transit
+      : `Take Central Elevator ${route.elev || "A"} to ${dept.floor}`;
+
+    stepsBar.innerHTML = `
+      <div class="route-step-card">
+        <span class="route-step-num">01</span>
+        <div><strong>Start at Main Reception</strong><span>Ground Floor Main Lobby Desk</span></div>
+      </div>
+      <div class="route-step-card">
+        <span class="route-step-num">02</span>
+        <div><strong>Follow Guided Path</strong><span>${escapeHtml(transitStep)}</span></div>
+      </div>
+      <div class="route-step-card">
+        <span class="route-step-num">03</span>
+        <div><strong>Arrive at ${escapeHtml(dept.name)}</strong><span>${escapeHtml(dept.wing)} &bull; ${escapeHtml(dept.room_range)}</span></div>
+      </div>
+    `;
+    stepsBar.classList.remove("hidden");
   }
 
   document.getElementById("mapFloorTitle").textContent = `${dept.name} — ${dept.floor}, ${dept.wing} (${dept.room_range})`;
   document.getElementById("mapRouteBanner").textContent = dept.directions;
   quickBookBtn.dataset.deptId = dept.id;
   quickBookBtn.classList.remove("hidden");
+  replayBtn.classList.remove("hidden");
 }
 
 function focusDepartmentOnMap(deptId) {
@@ -1291,6 +1369,12 @@ async function lookupToken() {
 
 document.addEventListener("DOMContentLoaded", () => {
   initTheme();
+  const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+  const shortcutLabel = isMac ? "⌘K" : "Ctrl K";
+  const kbdEl = document.getElementById("cmdShortcutKey");
+  if (kbdEl) kbdEl.textContent = shortcutLabel;
+  const chatPlaceholder = document.getElementById("chatInput");
+  if (chatPlaceholder) chatPlaceholder.placeholder = `Ask anything... (Press '/' to focus or ${shortcutLabel} for quick search)`;
   startLiveClock();
   startPlasmaOrb();
   setupSpotlightCards();
@@ -1311,7 +1395,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("cmdModal").addEventListener("click", (e) => { if (e.target.id === "cmdModal") closeCmdPalette(); });
 
   document.getElementById("themeToggleBtn").addEventListener("click", () => {
-    applyTheme((document.documentElement.getAttribute("data-theme") || "dark") === "dark" ? "light" : "dark");
+    applyTheme((document.documentElement.getAttribute("data-theme") || "light") === "dark" ? "light" : "dark");
   });
   document.querySelectorAll(".nav-btn").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
   document.getElementById("clearSessionBtn").addEventListener("click", clearPatientScreen);
