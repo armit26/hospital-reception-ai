@@ -358,6 +358,10 @@ class HospitalReceptionTestSuite(unittest.TestCase):
         self.assertEqual(timings["intent"], "hospital_faq")
         fever_hrs = self.client.post("/api/chat", json={"query": "I have had fever for 2 hours"}).get_json()
         self.assertEqual(fever_hrs["intent"], "symptom_triage")
+        park = self.client.post("/api/chat", json={"query": "where can i park my car?"}).get_json()
+        self.assertEqual(park["intent"], "hospital_faq")
+        newborn = self._register("Baby Aarohi", "9876599999", age=0, gender="Female", blood="Unknown")
+        self.assertEqual(newborn.status_code, 200)
 
 
 if __name__ == "__main__":

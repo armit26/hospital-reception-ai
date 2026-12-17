@@ -871,6 +871,14 @@ function renderRecentPatients(patients) {
       if (!ok || !data.ok) { showToast(data.error || "Could not delete patient.", "err"); return; }
       state.staffPatients = data.recent_patients || [];
       state.slots = data.slots || state.slots;
+      if (state.latestReceipt && String(state.latestReceipt.patient_code || "").toLowerCase() === btn.dataset.code.toLowerCase()) {
+        state.latestReceipt = null;
+        document.getElementById("receiptCard").classList.add("hidden");
+        document.getElementById("receiptEmpty").classList.remove("hidden");
+        document.getElementById("printSlipBtn").classList.add("hidden");
+        const pc = document.getElementById("printContainer");
+        if (pc) pc.innerHTML = "";
+      }
       renderRecentPatients(state.staffPatients);
       renderDeptFilterPills();
       renderSlots();

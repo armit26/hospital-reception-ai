@@ -167,7 +167,7 @@ PRIVACY_CUES = ("delete my", "erase my", "remove my", "privacy", "dpdp", "erasur
 
 FAQ_CUES = (
     "fee", "fees", "cost", "charge", "charges", "price", "pricing",
-    "tariff", "bill", "insurance", "ambulance", "pharmacy", "parking",
+    "tariff", "bill", "insurance", "ambulance", "pharmacy", "park", "parking",
     "visiting hours", "opd timings", "open hours",
 )
 
@@ -456,11 +456,17 @@ class HospitalReceptionAgent:
                 all_open = database.get_available_slots()
                 open_slots = all_open[:6]
                 decision_detail = f"Checked hospital-wide schedule: {len(all_open)} total open slots across 8 departments."
-                reply = (
-                    f"There are {len(all_open)} open doctor slots across all 8 departments right now. "
-                    f"Tell me your symptoms or preferred department (e.g., Cardiology, General Medicine, Orthopedics), "
-                    f"or open Smart Booking below to pick a doctor and time."
-                )
+                if all_open:
+                    reply = (
+                        f"There are {len(all_open)} open doctor slots across all 8 departments right now. "
+                        f"Tell me your symptoms or preferred department (e.g., Cardiology, General Medicine, Orthopedics), "
+                        f"or open Smart Booking below to pick a doctor and time."
+                    )
+                else:
+                    reply = (
+                        "All regular and trauma slots across our 8 departments are currently booked. "
+                        "Please check back shortly or contact Reception Staff for urgent walk-in assistance."
+                    )
             suggested_tab = "booking"
             action_detail = "Prepared live slot availability and directed user to Smart Booking."
 
