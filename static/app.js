@@ -59,6 +59,7 @@ function escapeHtml(str) {
 
 function showToast(message, type = "ok") {
   const container = document.getElementById("toastContainer");
+  if (!container) return;
   const toast = document.createElement("div");
   toast.className = `toast toast-${type}`;
   toast.textContent = message;
@@ -71,7 +72,7 @@ function showToast(message, type = "ok") {
   }, 3400);
 }
 
-// Fluid Canvas Plasma AI Orb
+// Swiss Concentric Acoustic Emblem
 function startPlasmaOrb() {
   const canvas = document.getElementById("orbCanvas");
   if (!canvas) return;
@@ -97,7 +98,6 @@ function startPlasmaOrb() {
 
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle expanding architectural rings
     for (let i = 0; i < 3; i++) {
       const phase = ((t * 0.45 + i * 0.33) % 1);
       const r = 18 + phase * 38;
@@ -109,7 +109,6 @@ function startPlasmaOrb() {
       ctx.stroke();
     }
 
-    // Precision inner dial arc
     ctx.globalAlpha = 0.85;
     ctx.beginPath();
     ctx.arc(cx, cy, 24, t, t + Math.PI * 1.15);
@@ -118,7 +117,6 @@ function startPlasmaOrb() {
     ctx.lineCap = "round";
     ctx.stroke();
 
-    // Solid botanical core dot
     const coreR = 12 + Math.sin(t * 2) * (mode === "idle" ? 1.2 : 3);
     ctx.globalAlpha = 1;
     ctx.beginPath();
@@ -126,7 +124,6 @@ function startPlasmaOrb() {
     ctx.fillStyle = primary;
     ctx.fill();
 
-    // Tiny crisp center pin
     ctx.beginPath();
     ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
     ctx.fillStyle = isDark ? "#181816" : "#faf8f4";
@@ -222,6 +219,7 @@ async function apiJson(url, options = {}) {
 
 function startLiveClock() {
   const el = document.getElementById("liveClock");
+  if (!el) return;
   const tick = () => { el.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
   tick();
   setInterval(tick, 15000);
@@ -231,14 +229,16 @@ function initTheme() { applyTheme(localStorage.getItem("kioskThemeV6") || "light
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
   localStorage.setItem("kioskThemeV6", theme);
-  document.getElementById("themeLabel").textContent = theme === "dark" ? "Light" : "Dark";
+  const label = document.getElementById("themeLabel");
+  if (label) label.textContent = theme === "dark" ? "Light" : "Dark";
 }
 
 function setOrbState(mode, subtitleText) {
   state.orbMode = mode;
   const orb = document.getElementById("aiOrbWrap");
   if (orb) orb.setAttribute("data-state", mode);
-  if (subtitleText) document.getElementById("orbSubtitle").textContent = subtitleText;
+  const sub = document.getElementById("orbSubtitle");
+  if (subtitleText && sub) sub.textContent = subtitleText;
 }
 
 function switchTab(tabName) {
@@ -247,7 +247,6 @@ function switchTab(tabName) {
   if (tabName === "dashboard") refreshDashboard();
 }
 
-// Command Palette (Cmd+K)
 function openCmdPalette() {
   document.getElementById("cmdModal").classList.remove("hidden");
   const input = document.getElementById("cmdSearchInput");
@@ -261,12 +260,12 @@ function renderCmdResults(query) {
   const q = query.toLowerCase().trim();
   const items = [
     { group: "Modules", title: "AI Concierge & Voice Bot", sub: "Symptom routing & 5-stage trace", action: () => switchTab("chat") },
-    { group: "Modules", title: "Fast Patient Check-In", sub: "Issue 3D metallic patient pass", action: () => switchTab("register") },
+    { group: "Modules", title: "Fast Patient Check-In", sub: "Issue 3D digital patient pass", action: () => switchTab("register") },
     { group: "Modules", title: "Smart Conflict-Free Booking", sub: "Lock live doctor time slot", action: () => switchTab("booking") },
     { group: "Modules", title: "Interactive Floor Blueprint", sub: "Trace animated routes from Reception", action: () => switchTab("wayfinding") },
     { group: "Modules", title: "Live Queue & PEAS Command Center", sub: "Wait times, capacity & feedback log", action: () => switchTab("dashboard") },
     { group: "Actions", title: state.isStaff ? "Lock Kiosk (Public Mode)" : "Unlock Reception Staff Mode (PIN)", sub: "Toggle role-based access", action: () => (state.isStaff ? handleStaffLogout() : openStaffModal()) },
-    { group: "Actions", title: "Switch Midnight / Daylight Theme", sub: "Toggle workspace theme", action: () => applyTheme((document.documentElement.getAttribute("data-theme") || "light") === "dark" ? "light" : "dark") },
+    { group: "Actions", title: "Switch Light / Dark Theme", sub: "Toggle workspace theme", action: () => applyTheme((document.documentElement.getAttribute("data-theme") || "light") === "dark" ? "light" : "dark") },
   ];
 
   state.departments.forEach((d) => {
@@ -1157,7 +1156,6 @@ function highlightBlueprint(dept) {
     rippleEl.setAttribute("cx", route.x);
     rippleEl.setAttribute("cy", route.y);
 
-    // Smooth stroke draw-in animation
     const len = pathEl.getTotalLength ? pathEl.getTotalLength() : 320;
     pathEl.style.transition = "none";
     pathEl.style.strokeDasharray = `${len}`;
@@ -1166,7 +1164,6 @@ function highlightBlueprint(dept) {
     pathEl.style.transition = "stroke-dashoffset 0.72s cubic-bezier(0.22, 1, 0.36, 1)";
     pathEl.style.strokeDashoffset = "0";
 
-    // Sync gliding walker orb along the exact SVG curve
     walkerMotion.setAttribute("path", route.d);
     if (walkerMotion.beginElement) {
       try { walkerMotion.beginElement(); } catch (_) {}
@@ -1375,6 +1372,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (kbdEl) kbdEl.textContent = shortcutLabel;
   const chatPlaceholder = document.getElementById("chatInput");
   if (chatPlaceholder) chatPlaceholder.placeholder = `Ask anything... (Press '/' to focus or ${shortcutLabel} for quick search)`;
+
   startLiveClock();
   startPlasmaOrb();
   setupSpotlightCards();
@@ -1469,13 +1467,18 @@ document.addEventListener("DOMContentLoaded", () => {
     updateDigitCounter("regPhone", "phoneCount");
     updateDigitCounter("regEmergency", "emgCount");
     syncHoloPassPreview(null);
-    showToast("Demo patient loaded — hover over the 3D holographic pass!", "ok");
+    showToast("Demo patient loaded — hover over the 3D pass!", "ok");
   });
 
   document.getElementById("goToBookingBtn").addEventListener("click", () => switchTab("booking"));
   document.getElementById("lookupPatientBtn").addEventListener("click", verifyBookingPatient);
   document.getElementById("confirmBookingBtn").addEventListener("click", confirmBooking);
   document.getElementById("printSlipBtn").addEventListener("click", () => printReceipt(state.latestReceipt));
+
+  document.getElementById("mapReplayBtn").addEventListener("click", () => {
+    const dept = state.departments.find((d) => d.id === state.selectedWayfindingDeptId);
+    if (dept) highlightBlueprint(dept);
+  });
 
   document.getElementById("mapQuickBookBtn").addEventListener("click", (e) => {
     const deptId = e.currentTarget.dataset.deptId;
