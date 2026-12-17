@@ -105,6 +105,12 @@ BASE_TRAINING_DATA = [
     ("do you accept health insurance", "hospital_faq"),
     ("where is parking and ambulance contact", "hospital_faq"),
     ("what are opd timings and fees", "hospital_faq"),
+    ("fees", "hospital_faq"),
+    ("fees for doctor", "hospital_faq"),
+    ("doctor consultation fees and charges", "hospital_faq"),
+    ("how much does a doctor visit cost", "hospital_faq"),
+    ("consultation price and opd charges", "hospital_faq"),
+    ("hospital timings and open hours", "hospital_faq"),
 
     ("i am a new patient how to register", "register_patient"),
     ("register me at reception", "register_patient"),
@@ -152,6 +158,12 @@ DEPARTMENT_KEYWORDS = {
         "vomiting", "nausea", "nauseous", "infection", "checkup", "opd",
     ],
 }
+
+FAQ_CUES = (
+    "fee", "fees", "cost", "charge", "charges", "price", "pricing",
+    "tariff", "bill", "insurance", "ambulance", "pharmacy", "parking",
+    "visiting hours", "opd timings", "open hours",
+)
 
 EMERGENCY_TRIGGERS = [
     "heart attack", "heavy bleeding", "unconscious", "fainted", "collapsed",
@@ -243,6 +255,9 @@ class HospitalReceptionAgent:
 
         if self._extract_token(text):
             return "token_status", 0.98
+
+        if any(_word_match(text_lower, cue) for cue in FAQ_CUES):
+            return "hospital_faq", 0.94
 
         if self._is_meaningless_fragment(text_lower):
             return "hospital_faq", 0.0
@@ -509,15 +524,41 @@ class HospitalReceptionAgent:
             action_detail = "Guided patient to Fast Check-In."
 
         else:
-            decision_detail = "Matched query against verified hospital policy & facility knowledge base."
-            reply = (
-                "Hospital Info: Standard OPD hours are 08:00 AM – 08:00 PM (Emergency & Pharmacy open 24/7). "
-                "Consultation fees range from ₹400 (General Medicine) to ₹850 (Neurology). "
-                "Cashless health insurance desk is on the Ground Floor next to East Wing. "
-                "24/7 Ambulance Helpline: 108 / +91-80-2200-1080."
-            )
-            suggested_tab = "wayfinding"
-            action_detail = "Delivered verified hospital FAQ details."
+            fee_asked = any(_word_match(text_lower, w) for w in ("fee", "fees", "cost", "charge", "charges", "price", "pricing", "tariff"))
+            if fee_asked and detected_dept_name:
+                dept_info = database.get_department_by_name(detected_dept_name)
+                fee_str = "Waived (Free 24/7 Triage)" if dept_info["consultation_fee"] == 0 else f"₹{dept_info['consultation_fee']}"
+                decision_detail = f"Fetched verified consultation fee for {dept_info['name']} from live DB."
+                reply = (
+                    f"Consultation fee for {dept_info['name']} is {fee_str}. "
+                    f"Location: {dept_info['floor']}, {dept_info['wing']} ({dept_info['room_range']}). "
+                    f"OPD Hours: {dept_info['open_hours']}."
+                )
+                suggested_tab = "booking"
+                action_detail = f"Displayed live fee for {dept_info['name']}."
+            elif fee_asked:
+                depts = database.get_all_departments()
+                decision_detail = f"Fetched live consultation fee schedule for all {len(depts)} departments."
+                fee_list = " | ".join(
+                    f"{d['name']}: {'Free Triage' if d['consultation_fee'] == 0 else '₹' + str(d['consultation_fee'])}"
+                    for d in depts
+                )
+                reply = (
+                    f"Consultation Fees by Department — {fee_list}. "
+                    f"Cashless health insurance desk is on the Ground Floor (East Wing)."
+                )
+                suggested_tab = "booking"
+                action_detail = "Displayed live hospital-wide doctor consultation fee schedule."
+            else:
+                decision_detail = "Matched query against verified hospital policy & facility knowledge base."
+                reply = (
+                    "Hospital Info: Standard OPD hours are 08:00 AM – 08:00 PM (Emergency & Pharmacy open 24/7). "
+                    "Consultation fees range from ₹400 (General Medicine) to ₹850 (Neurology). "
+                    "Cashless health insurance desk is on the Ground Floor next to East Wing. "
+                    "24/7 Ambulance Helpline: 108 / +91-80-2200-1080."
+                )
+                suggested_tab = "wayfinding"
+                action_detail = "Delivered verified hospital FAQ details."
 
         elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
         database.log_interaction(cleaned_query, intent, confidence, elapsed_ms)

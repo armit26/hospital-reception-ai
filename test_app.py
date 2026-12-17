@@ -179,5 +179,17 @@ class HospitalReceptionTestSuite(unittest.TestCase):
         self.assertEqual(len(database.get_all_departments()), 8)
 
 
+    def test_10_short_fee_and_department_fee_queries(self):
+        for q in ["fees?", "fees for doctor", "doctor consultation charges"]:
+            res = self.client.post("/api/chat", json={"query": q}).get_json()
+            self.assertEqual(res["intent"], "hospital_faq")
+            self.assertIn("₹400", res["reply"])
+
+        cardio_fee = self.client.post("/api/chat", json={"query": "cardiology fee"}).get_json()
+        self.assertEqual(cardio_fee["intent"], "hospital_faq")
+        self.assertIn("₹800", cardio_fee["reply"])
+        self.assertEqual(cardio_fee["department"]["name"], "Cardiology")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2, warnings="ignore")
