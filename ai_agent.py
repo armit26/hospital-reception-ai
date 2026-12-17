@@ -52,6 +52,8 @@ BASE_TRAINING_DATA = [
     ("twisted my ankle while walking swollen foot", "symptom_triage"),
     ("back pain and shoulder fracture check", "symptom_triage"),
     ("i think my arm or wrist is broken", "symptom_triage"),
+    ("need x-ray for possible wrist fracture", "symptom_triage"),
+    ("acidity stomach burn loose motion", "symptom_triage"),
     ("skin rash itching allergy red spots", "symptom_triage"),
     ("acne hair fall dermatologist needed", "symptom_triage"),
     ("ear pain hearing problem sinus blockage", "symptom_triage"),
@@ -127,38 +129,39 @@ DEPARTMENT_KEYWORDS = {
         "severe chest pain", "severe burn", "head injury", "trauma bay",
     ],
     "Cardiology": [
-        "cardiology", "cardiologist", "heart", "chest pain", "chest tightness",
+        "cardiology", "cardiologist", "heart", "heartbeat", "chest pain", "chest tightness",
         "blood pressure", "bp", "palpitation", "palpitations", "ecg", "cardiac",
     ],
     "Orthopedics": [
         "orthopedic", "orthopedics", "ortho", "bone", "fracture", "broken",
-        "joint", "joint pain", "knee", "back pain", "spine", "shoulder",
+        "joint", "joint pain", "knee", "back pain", "spine", "shoulder", "hip",
         "sprain", "x-ray", "xray", "fell", "fell down", "stairs", "slipped",
-        "ankle", "wrist", "leg", "arm", "twisted", "swollen", "injury", "injured",
+        "ankle", "wrist", "leg", "arm", "twisted", "swollen", "swelling", "injury", "injured",
     ],
     "Pediatrics": [
         "pediatric", "pediatrics", "pediatrician", "child", "child specialist",
-        "baby", "infant", "kid", "toddler", "vaccination",
+        "baby", "infant", "newborn", "kid", "toddler", "vaccination",
     ],
     "Dermatology": [
-        "dermatology", "dermatologist", "skin", "rash", "itch", "itching",
-        "allergy", "acne", "hair fall", "eczema", "red spots", "pimples",
+        "dermatology", "dermatologist", "skin", "rash", "itch", "itchy", "itching",
+        "allergy", "acne", "hair fall", "dandruff", "eczema", "red spots", "pimples",
     ],
     "ENT": [
         "ent", "ear", "ear pain", "earache", "nose", "blocked nose",
-        "throat", "sore throat", "sinus", "hearing", "tonsil", "voice",
+        "throat", "sore throat", "sinus", "hearing", "tonsil", "tonsils", "voice",
     ],
     "Neurology": [
         "neurology", "neurologist", "neuro", "migraine", "headache",
-        "seizure", "dizzy", "dizziness", "nerve", "numbness", "brain",
+        "seizure", "dizzy", "dizziness", "nerve", "numbness", "tingling", "brain",
     ],
     "General Medicine": [
         "general medicine", "general", "fever", "cold", "cough", "flu",
-        "body ache", "weakness", "stomach", "stomach pain", "vomit",
+        "body ache", "body pain", "weakness", "weak", "stomach", "stomach pain", "stomach ache", "acidity", "loose motion", "vomit",
         "vomiting", "nausea", "nauseous", "infection", "checkup", "opd",
     ],
 }
 
+PEDIATRIC_SUBJECT_CUES = ("baby", "infant", "newborn", "toddler", "child", "kid")
 CANCEL_CUES = ("cancel", "cancellation", "reschedule")
 PRIVACY_CUES = ("delete my", "erase my", "remove my", "privacy", "dpdp", "erasure")
 
@@ -236,6 +239,9 @@ class HospitalReceptionAgent:
                 scores[dept_name] = score
         if not scores:
             return None
+        if "Pediatrics" in scores and "Emergency & Trauma" not in scores:
+            if any(_word_match(text_lower, cue) for cue in PEDIATRIC_SUBJECT_CUES):
+                scores["Pediatrics"] += 4
         return max(scores, key=lambda d: scores[d])
 
     def _extract_token(self, text):

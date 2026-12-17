@@ -127,8 +127,8 @@ def api_staff_login():
             "ok": True,
             "is_staff": True,
             "message": "Staff Mode unlocked. Full patient directory and admin controls enabled.",
-            "recent_patients": database.get_recent_patients(50),
-            "recent_appointments": database.get_recent_appointments(30, include_pii=True),
+            "recent_patients": database.get_recent_patients(200),
+            "recent_appointments": database.get_recent_appointments(100, include_pii=True),
             "metrics": database.get_performance_metrics(),
         }
     )
@@ -143,7 +143,7 @@ def api_staff_logout():
             "is_staff": False,
             "message": "Kiosk locked back to Public Privacy Mode.",
             "recent_patients": [],
-            "recent_appointments": database.get_recent_appointments(20, include_pii=False),
+            "recent_appointments": database.get_recent_appointments(100, include_pii=False),
             "metrics": database.get_performance_metrics(),
         }
     )
@@ -159,8 +159,8 @@ def api_bootstrap():
             "doctors": database.get_doctors(),
             "slots": database.get_available_slots(),
             "queue_summary": database.get_queue_summary(),
-            "recent_patients": database.get_recent_patients(50) if staff else [],
-            "recent_appointments": database.get_recent_appointments(25, include_pii=staff),
+            "recent_patients": database.get_recent_patients(200) if staff else [],
+            "recent_appointments": database.get_recent_appointments(100, include_pii=staff),
             "metrics": database.get_performance_metrics(),
             "feedback_history": database.get_all_feedback(),
             "intent_labels": INTENT_LABELS,
@@ -259,6 +259,8 @@ def api_register_patient():
         blood_group = "Unknown"
     if len(emergency_contact) != 10 or len(set(emergency_contact)) == 1:
         return jsonify({"ok": False, "error": "Emergency contact must be a valid 10-digit number."}), 400
+    if emergency_contact == phone:
+        return jsonify({"ok": False, "error": "Emergency contact must be a different number from your own mobile."}), 400
 
     patient, already_exists = database.register_patient(
         full_name=full_name,
@@ -289,7 +291,7 @@ def api_register_patient():
                 else f"Check-in complete! Digital Pass issued: {patient['patient_code']}."
             ),
             "patient": patient,
-            "recent_patients": database.get_recent_patients(50) if staff else [],
+            "recent_patients": database.get_recent_patients(200) if staff else [],
             "metrics": database.get_performance_metrics(),
         }
     )
@@ -334,10 +336,10 @@ def api_staff_delete_patient(patient_code):
         {
             "ok": True,
             "message": message,
-            "recent_patients": database.get_recent_patients(50),
+            "recent_patients": database.get_recent_patients(200),
             "slots": database.get_available_slots(),
             "queue_summary": database.get_queue_summary(),
-            "recent_appointments": database.get_recent_appointments(25, include_pii=True),
+            "recent_appointments": database.get_recent_appointments(100, include_pii=True),
             "metrics": database.get_performance_metrics(),
         }
     )
@@ -363,10 +365,10 @@ def api_patient_self_erase():
         {
             "ok": True,
             "message": message,
-            "recent_patients": database.get_recent_patients(50) if staff else [],
+            "recent_patients": database.get_recent_patients(200) if staff else [],
             "slots": database.get_available_slots(),
             "queue_summary": database.get_queue_summary(),
-            "recent_appointments": database.get_recent_appointments(25, include_pii=staff),
+            "recent_appointments": database.get_recent_appointments(100, include_pii=staff),
             "metrics": database.get_performance_metrics(),
         }
     )
@@ -423,7 +425,7 @@ def api_book_appointment():
             "receipt": receipt,
             "slots": database.get_available_slots(),
             "queue_summary": database.get_queue_summary(),
-            "recent_appointments": database.get_recent_appointments(25, include_pii=staff),
+            "recent_appointments": database.get_recent_appointments(100, include_pii=staff),
             "metrics": database.get_performance_metrics(),
         }
     )
@@ -442,7 +444,7 @@ def api_clear_cancelled_appointments():
             "message": f"Cleared {count} cancelled booking record(s).",
             "slots": database.get_available_slots(),
             "queue_summary": database.get_queue_summary(),
-            "recent_appointments": database.get_recent_appointments(25, include_pii=True),
+            "recent_appointments": database.get_recent_appointments(100, include_pii=True),
             "metrics": database.get_performance_metrics(),
         }
     )
@@ -474,7 +476,7 @@ def api_delete_appointment(token_number):
             "message": msg,
             "slots": database.get_available_slots(),
             "queue_summary": database.get_queue_summary(),
-            "recent_appointments": database.get_recent_appointments(25, include_pii=True),
+            "recent_appointments": database.get_recent_appointments(100, include_pii=True),
             "metrics": database.get_performance_metrics(),
         }
     )
@@ -494,7 +496,7 @@ def api_cancel_appointment(token_number):
             "message": msg,
             "slots": database.get_available_slots(),
             "queue_summary": database.get_queue_summary(),
-            "recent_appointments": database.get_recent_appointments(25, include_pii=True),
+            "recent_appointments": database.get_recent_appointments(100, include_pii=True),
             "metrics": database.get_performance_metrics(),
         }
     )
@@ -508,8 +510,8 @@ def api_metrics():
             "is_staff": staff,
             "metrics": database.get_performance_metrics(),
             "queue_summary": database.get_queue_summary(),
-            "recent_appointments": database.get_recent_appointments(25, include_pii=staff),
-            "recent_patients": database.get_recent_patients(50) if staff else [],
+            "recent_appointments": database.get_recent_appointments(100, include_pii=staff),
+            "recent_patients": database.get_recent_patients(200) if staff else [],
             "feedback_history": database.get_all_feedback(),
             "model_stats": {
                 "training_samples": agent.training_samples,

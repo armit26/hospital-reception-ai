@@ -514,6 +514,22 @@ def book_appointment(patient_id, slot_id, symptoms=""):
             (slot_id,),
         ).fetchone()
 
+        # Prevent same patient holding two confirmed appointments at the exact same clock time
+        if not str(slot_info["slot_time"]).startswith("Immediate"):
+            overlap = cur.execute(
+                """
+                SELECT token_number, slot_time FROM appointments
+                WHERE patient_id = ? AND slot_time = ? AND status = 'Confirmed'
+                """,
+                (patient_id, slot_info["slot_time"]),
+            ).fetchone()
+            if overlap:
+                conn.rollback()
+                return None, (
+                    f"You already have a confirmed booking at {overlap['slot_time']} "
+                    f"({overlap['token_number']}). Please pick a different time slot."
+                )
+
         existing_tokens = cur.execute(
             "SELECT token_number FROM appointments WHERE department_id = ?",
             (slot_info["department_id"],),

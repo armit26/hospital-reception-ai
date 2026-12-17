@@ -216,5 +216,89 @@ class HospitalReceptionTestSuite(unittest.TestCase):
         self.assertIn("erasure", p["reply"].lower())
 
 
+    def test_13_fifty_patient_end_to_end_simulation(self):
+        # 1. Verify same mobile & emergency contact is rejected
+        same_num = self.client.post(
+            "/api/patients",
+            json={
+                "full_name": "Solo Visitor",
+                "age": 24,
+                "gender": "Male",
+                "phone": "9876500001",
+                "blood_group": "O+",
+                "emergency_contact": "9876500001",
+                "consent": True,
+            },
+        )
+        self.assertEqual(same_num.status_code, 400)
+
+        # 2. Verify pediatric priority & fracture triage fixes
+        ped1 = self.client.post("/api/chat", json={"query": "my 3 year old baby has fever and cough"}).get_json()
+        self.assertEqual(ped1["intent"], "symptom_triage")
+        self.assertEqual(ped1["department"]["name"], "Pediatrics")
+
+        ped2 = self.client.post("/api/chat", json={"query": "my toddler is crying with ear pain"}).get_json()
+        self.assertEqual(ped2["intent"], "symptom_triage")
+        self.assertEqual(ped2["department"]["name"], "Pediatrics")
+
+        xray = self.client.post("/api/chat", json={"query": "need x-ray for possible wrist fracture"}).get_json()
+        self.assertEqual(xray["intent"], "symptom_triage")
+        self.assertEqual(xray["department"]["name"], "Orthopedics")
+
+        # 3. Register 50 unique patients & book 50 appointments across departments
+        codes = []
+        for i in range(1, 51):
+            r = self._register(
+                f"Sim Patient {chr(65 + (i % 26))}",
+                f"98765{10000 + i}",
+                age=(i * 2) % 95,
+                gender=["Male", "Female", "Other"][i % 3],
+                blood=["A+", "B+", "O+", "AB+", "O-"][i % 5],
+            )
+            self.assertEqual(r.status_code, 200, f"Failed patient {i}: {r.get_json()}")
+            codes.append((r.get_json()["patient"]["patient_code"], f"98765{10000 + i}"))
+
+        # 4. Verify same-patient time-overlap guard (cannot hold two 09:30 AM bookings at once)
+        gen_slots = self.client.get("/api/slots?department_id=1").get_json()["slots"]
+        car_slots = self.client.get("/api/slots?department_id=2").get_json()["slots"]
+        s_gen_930 = next(s for s in gen_slots if s["slot_time"] == "09:30 AM")
+        s_car_930 = next(s for s in car_slots if s["slot_time"] == "09:30 AM")
+
+        self.assertEqual(
+            self.client.post("/api/appointments", json={"patient_identifier": codes[0][0], "slot_id": s_gen_930["slot_id"]}).status_code,
+            200,
+        )
+        overlap = self.client.post("/api/appointments", json={"patient_identifier": codes[0][0], "slot_id": s_car_930["slot_id"]})
+        self.assertEqual(overlap.status_code, 409)
+        self.assertIn("09:30 AM", overlap.get_json()["error"])
+
+        # 5. Book remaining 49 patients into open slots
+        open_slots = self.client.get("/api/slots").get_json()["slots"]
+        booked_tokens = []
+        for idx in range(1, 50):
+            b = self.client.post(
+                "/api/appointments",
+                json={"patient_identifier": codes[idx][0], "slot_id": open_slots[idx - 1]["slot_id"], "symptoms": f"Visit {idx}"},
+            )
+            self.assertEqual(b.status_code, 200)
+            booked_tokens.append(b.get_json()["receipt"]["token_number"])
+
+        # 6. Self-erase 5 patients & Staff-cancel 5 bookings, then check slot conservation == 85
+        for code, phone in codes[45:]:
+            self.assertEqual(self.client.post("/api/patients/erase", json={"patient_code": code, "phone": phone}).status_code, 200)
+
+        self.client.post("/api/staff/login", json={"pin": "1234"})
+        for tok in booked_tokens[:5]:
+            self.assertEqual(self.client.post(f"/api/appointments/{tok}/cancel").status_code, 200)
+
+        dash = self.client.get("/api/metrics").get_json()
+        self.assertEqual(dash["metrics"]["total_patients"], 45)
+        self.assertEqual(dash["metrics"]["total_bookings"], 40)
+        self.assertEqual(dash["metrics"]["open_slots"], 45)
+        self.assertEqual(dash["metrics"]["open_slots"] + dash["metrics"]["total_bookings"], 85)
+        # Verify staff view returns all 45 patients (not truncated)
+        self.assertEqual(len(dash["recent_patients"]), 45)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2, warnings="ignore")
