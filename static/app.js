@@ -1070,7 +1070,12 @@ function printReceipt(receipt) {
   window.print();
 }
 
+let isBookingInFlight = false;
 async function confirmBooking() {
+  if (isBookingInFlight) return;
+  isBookingInFlight = true;
+  const confirmBtn = document.getElementById('confirmBookingBtn');
+  if (confirmBtn) confirmBtn.disabled = true;
   const alertEl = document.getElementById("bookAlert");
   alertEl.textContent = "";
   alertEl.className = "inline-alert";
@@ -1083,7 +1088,9 @@ async function confirmBooking() {
       symptoms: document.getElementById("bookSymptoms").value.trim(),
     }),
   });
+  isBookingInFlight = false;
   if (!ok || !data.ok) {
+    updateSelectedSlotUI();
     alertEl.textContent = data.error || "Could not book slot.";
     alertEl.classList.add("err");
     showToast(data.error || "Booking failed.", "err");
@@ -1488,8 +1495,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.querySelectorAll("#hospitalFloorSvg .clickable-zone").forEach((zone) => {
     zone.addEventListener("click", () => {
-      const match = state.departments.find((d) => d.wing === zone.dataset.wing);
-      if (match) { state.selectedWayfindingDeptId = match.id; renderWayfinding(); highlightBlueprint(match); }
+      const wingDepts = state.departments.filter(
+        (d) => d.wing === zone.dataset.wing && (state.selectedFloor === "all" || d.floor === state.selectedFloor)
+      );
+      const pool = wingDepts.length ? wingDepts : state.departments.filter((d) => d.wing === zone.dataset.wing);
+      if (!pool.length) return;
+      const curIdx = pool.findIndex((d) => d.id === state.selectedWayfindingDeptId);
+      const nextDept = pool[(curIdx + 1) % pool.length];
+      state.selectedWayfindingDeptId = nextDept.id;
+      renderWayfinding();
+      highlightBlueprint(nextDept);
     });
   });
 
@@ -1512,4 +1527,24 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("refreshDashBtn").addEventListener("click", () => { refreshDashboard(); showToast("Live queue & metrics refreshed.", "ok"); });
   document.getElementById("tokenLookupBtn").addEventListener("click", lookupToken);
+  document.getElementById("bookPatientInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); verifyBookingPatient(); }
+  });
+  document.getElementById("tokenLookupInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); lookupToken(); }
+  });
+  document.getElementById("cmdSearchInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const first = document.querySelector("#cmdResultsList .cmd-item");
+      if (first) first.click();
+    }
+  });
+  document.getElementById("erasePhone").addEventListener("input", (e) => {
+    e.target.value = e.target.value.replace(/\D/g, "").slice(0, 10);
+  });
+  document.getElementById("regAge").addEventListener("input", (e) => {
+    e.target.value = e.target.value.replace(/\D/g, "").slice(0, 3);
+  });
+
 });

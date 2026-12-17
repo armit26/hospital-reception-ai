@@ -270,6 +270,15 @@ def api_register_patient():
     )
 
     staff = is_staff_session()
+    if already_exists and not staff:
+        return jsonify(
+            {
+                "ok": False,
+                "already_exists": True,
+                "error": "This mobile number is already registered. Proceed to Smart Booking with your Patient ID or contact Reception Staff.",
+            }
+        ), 409
+
     return jsonify(
         {
             "ok": True,

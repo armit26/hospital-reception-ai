@@ -191,5 +191,30 @@ class HospitalReceptionTestSuite(unittest.TestCase):
         self.assertEqual(cardio_fee["department"]["name"], "Cardiology")
 
 
+    def test_11_duplicate_phone_public_privacy_protection(self):
+        self.assertEqual(self._register("Aarav Sharma", "9876546697").status_code, 200)
+        # Stranger using Aarav's phone in Public Mode MUST get 409 with zero PII leak
+        dup = self._register("Stranger Name", "9876546697")
+        self.assertEqual(dup.status_code, 409)
+        body = dup.get_json()
+        self.assertFalse(body["ok"])
+        self.assertNotIn("patient", body)
+        self.assertNotIn("Aarav", str(body))
+
+        # Self-erasure on nonexistent PAT code gives uniform message (no enumeration)
+        r_missing = self.client.post("/api/patients/erase", json={"patient_code": "PAT-9999", "phone": "9876546697"}).get_json()
+        r_wrong = self.client.post("/api/patients/erase", json={"patient_code": "PAT-1001", "phone": "9999999999"}).get_json()
+        self.assertEqual(r_missing["error"], r_wrong["error"])
+
+    def test_12_cancel_and_privacy_chat_intents(self):
+        c = self.client.post("/api/chat", json={"query": "I want to cancel my appointment"}).get_json()
+        self.assertEqual(c["intent"], "token_status")
+        self.assertIn("staff", c["reply"].lower())
+
+        p = self.client.post("/api/chat", json={"query": "How do I delete my data?"}).get_json()
+        self.assertEqual(p["intent"], "register_patient")
+        self.assertIn("erasure", p["reply"].lower())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2, warnings="ignore")

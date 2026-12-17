@@ -442,6 +442,8 @@ def delete_patient(patient_code, verify_phone=None):
 
         if not patient:
             conn.rollback()
+            if verify_phone is not None:
+                return False, "Verification failed: Patient ID and registered mobile number do not match."
             return False, f"Patient '{patient_code}' not found."
 
         if verify_phone is not None:

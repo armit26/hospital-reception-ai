@@ -159,6 +159,9 @@ DEPARTMENT_KEYWORDS = {
     ],
 }
 
+CANCEL_CUES = ("cancel", "cancellation", "reschedule")
+PRIVACY_CUES = ("delete my", "erase my", "remove my", "privacy", "dpdp", "erasure")
+
 FAQ_CUES = (
     "fee", "fees", "cost", "charge", "charges", "price", "pricing",
     "tariff", "bill", "insurance", "ambulance", "pharmacy", "parking",
@@ -255,6 +258,12 @@ class HospitalReceptionAgent:
 
         if self._extract_token(text):
             return "token_status", 0.98
+
+        if any(_word_match(text_lower, cue) for cue in PRIVACY_CUES):
+            return "register_patient", 0.95
+
+        if any(_word_match(text_lower, cue) for cue in CANCEL_CUES):
+            return "token_status", 0.94
 
         if any(_word_match(text_lower, cue) for cue in FAQ_CUES):
             return "hospital_faq", 0.94
@@ -502,6 +511,14 @@ class HospitalReceptionAgent:
                     )
                 else:
                     reply = f"I could not find token {detected_token}. Please verify the format (e.g., GEN-001) or check the Queue Board."
+            elif any(_word_match(text_lower, cue) for cue in CANCEL_CUES):
+                decision_detail = "Detected cancellation/reschedule request; enforced RBAC policy."
+                reply = (
+                    "To protect patient bookings, cancellations and slot releases are handled by Reception Staff. "
+                    "Please ask the front-desk staff (or unlock Staff Mode in the left rail) to cancel a token and release its slot."
+                )
+                suggested_tab = "dashboard"
+                action_detail = "Directed user to Staff Queue Control for appointment cancellation."
             else:
                 queue = database.get_queue_summary()
                 decision_detail = "Computed real-time wait estimates across all departments."
@@ -514,14 +531,24 @@ class HospitalReceptionAgent:
             action_detail = "Returned live token lookup / wait-time metrics."
 
         elif intent == "register_patient":
-            decision_detail = "Verified digital onboarding requirements (Name, Age, Gender, Phone, Blood Group)."
-            reply = (
-                "You can check in under 30 seconds in Fast Check-In. "
-                "Enter your full name, age, gender, 10-digit mobile, blood group, and emergency contact "
-                "to receive an instant 3D digital Patient Pass (PAT-XXXX)."
-            )
-            suggested_tab = "register"
-            action_detail = "Guided patient to Fast Check-In."
+            if any(_word_match(text_lower, cue) for cue in PRIVACY_CUES):
+                decision_detail = "Matched DPDP Privacy & Right-to-Erasure self-service workflow."
+                reply = (
+                    "Your personal data is hidden on public screens under Privacy-by-Design. "
+                    "To permanently delete your record and release booked slots, open Fast Check-In and expand "
+                    "'Right to Erasure — Delete My Record' using your Patient ID and registered mobile number."
+                )
+                suggested_tab = "register"
+                action_detail = "Directed patient to Right-to-Erasure self-service drawer."
+            else:
+                decision_detail = "Verified digital onboarding requirements (Name, Age, Gender, Phone, Blood Group)."
+                reply = (
+                    "You can check in under 30 seconds in Fast Check-In. "
+                    "Enter your full name, age, gender, 10-digit mobile, blood group, and emergency contact "
+                    "to receive an instant 3D digital Patient Pass (PAT-XXXX)."
+                )
+                suggested_tab = "register"
+                action_detail = "Guided patient to Fast Check-In."
 
         else:
             fee_asked = any(_word_match(text_lower, w) for w in ("fee", "fees", "cost", "charge", "charges", "price", "pricing", "tariff"))
