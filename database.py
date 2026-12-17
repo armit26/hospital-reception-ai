@@ -742,17 +742,20 @@ def save_feedback(user_query, predicted_intent, corrected_intent):
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cleaned = str(user_query or "").strip()
     existing = conn.execute(
-        "SELECT id FROM feedback WHERE LOWER(user_query) = LOWER(?) AND corrected_intent = ?",
-        (cleaned, corrected_intent),
+        "SELECT id FROM feedback WHERE LOWER(user_query) = LOWER(?)",
+        (cleaned,),
     ).fetchone()
     if existing:
         conn.execute(
-            "UPDATE feedback SET predicted_intent = ?, created_at = ? WHERE id = ?",
-            (predicted_intent, now, existing["id"]),
+            "UPDATE feedback SET predicted_intent = ?, corrected_intent = ?, created_at = ? WHERE id = ?",
+            (predicted_intent, corrected_intent, now, existing["id"]),
         )
     else:
         conn.execute(
-            "INSERT INTO feedback (user_query, predicted_intent, corrected_intent, created_at) VALUES (?, ?, ?, ?)",
+            """
+            INSERT INTO feedback (user_query, predicted_intent, corrected_intent, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
             (cleaned, predicted_intent, corrected_intent, now),
         )
     conn.commit()

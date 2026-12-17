@@ -18,7 +18,7 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
 app.config["MAX_CONTENT_LENGTH"] = 256 * 1024
 
-STAFF_PIN = os.environ.get("STAFF_PIN", "1234")
+STAFF_PIN = os.environ.get("STAFF_PIN", "1234").strip() or "1234"
 
 database.init_db()
 agent = HospitalReceptionAgent()
@@ -227,7 +227,7 @@ def api_feedback():
 def api_register_patient():
     data = get_json_body()
 
-    if data.get("consent") is False:
+    if data.get("consent") is not True:
         return jsonify(
             {"ok": False, "error": "Patient consent is required under DPDP data protection guidelines."}
         ), 400
@@ -245,7 +245,7 @@ def api_register_patient():
         raw_age_str = str(raw_age).strip()
         age = int(raw_age_str) if re.fullmatch(r"\d{1,3}", raw_age_str) else -1
 
-    if len(full_name) < 2 or len(full_name) > 80 or not re.match(r"^[A-Za-z .'-]+$", full_name):
+    if len(full_name) < 2 or len(full_name) > 80 or not re.match(r"^[A-Za-z .'-]+$", full_name) or len(re.findall(r"[A-Za-z]", full_name)) < 2:
         return jsonify({"ok": False, "error": "Enter a valid full name (letters and spaces, 2-80 chars)."}), 400
     if age < 0 or age > 120:
         return jsonify({"ok": False, "error": "Age must be a whole number between 0 and 120."}), 400
@@ -522,4 +522,10 @@ def api_metrics():
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5001, debug=True)
+    try:
+        port = int(os.environ.get("PORT", "5001").strip())
+        if not (1024 <= port <= 65535):
+            port = 5001
+    except ValueError:
+        port = 5001
+    app.run(host="127.0.0.1", port=port, debug=True)

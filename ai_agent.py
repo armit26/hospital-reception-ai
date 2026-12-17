@@ -195,6 +195,7 @@ class HospitalReceptionAgent:
         self.pipeline = None
         self.training_samples = 0
         self.feedback_samples = 0
+        self.feedback_map = {}
         self.train()
 
     def train(self):
@@ -204,6 +205,7 @@ class HospitalReceptionAgent:
 
             feedback_rows = database.get_all_feedback()
             self.feedback_samples = len(feedback_rows)
+            self.feedback_map = {r['user_query'].lower().strip(): r['corrected_intent'] for r in reversed(feedback_rows)}
 
             for row in feedback_rows:
                 for _ in range(8):
@@ -264,6 +266,9 @@ class HospitalReceptionAgent:
 
         if self._extract_token(text):
             return "token_status", 0.98
+
+        if text_lower in self.feedback_map:
+            return self.feedback_map[text_lower], 0.96
 
         if any(_word_match(text_lower, cue) for cue in PRIVACY_CUES):
             return "register_patient", 0.95

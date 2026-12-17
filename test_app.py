@@ -1,3 +1,4 @@
+import gc
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,14 +9,16 @@ import app as flask_app
 
 class HospitalReceptionTestSuite(unittest.TestCase):
     def setUp(self):
-        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.tmp_dir = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         database.DB_PATH = Path(self.tmp_dir.name) / "test_hospital.db"
         database.init_db()
         flask_app.agent = flask_app.HospitalReceptionAgent()
+        flask_app.STAFF_PIN = "1234"
         flask_app.app.config["TESTING"] = True
         self.client = flask_app.app.test_client()
 
     def tearDown(self):
+        gc.collect()
         self.tmp_dir.cleanup()
 
     def _register(self, name, phone, age=22, gender="Male", blood="O+", consent=True):
@@ -298,6 +301,63 @@ class HospitalReceptionTestSuite(unittest.TestCase):
         self.assertEqual(dash["metrics"]["open_slots"] + dash["metrics"]["total_bookings"], 85)
         # Verify staff view returns all 45 patients (not truncated)
         self.assertEqual(len(dash["recent_patients"]), 45)
+
+
+    def test_14_custom_staff_pin_and_verified_feedback_override(self):
+        # Verify custom STAFF_PIN rejects default 1234 and accepts configured PIN
+        flask_app.STAFF_PIN = "7890"
+        self.assertEqual(self.client.post("/api/staff/login", json={"pin": "1234"}).status_code, 401)
+        self.assertEqual(self.client.post("/api/staff/login", json={"pin": "7890"}).status_code, 200)
+
+        # Verify Stage 5 feedback overrides non-emergency deterministic cues
+        q = "pharmacy counter directions"
+        fb = self.client.post(
+            "/api/feedback",
+            json={"user_query": q, "predicted_intent": "hospital_faq", "corrected_intent": "wayfinding"},
+        )
+        self.assertEqual(fb.status_code, 200)
+        after = self.client.post("/api/chat", json={"query": q}).get_json()
+        self.assertEqual(after["intent"], "wayfinding")
+        self.assertGreaterEqual(after["confidence"], 0.90)
+
+
+    def test_15_final_hardening_edge_cases(self):
+        # Punctuation-only names must be rejected
+        self.assertEqual(self._register("...", "9876543210").status_code, 400)
+        self.assertEqual(self._register("---", "9876543210").status_code, 400)
+
+        # Missing consent field must be rejected (strict boolean True required)
+        missing_consent = self.client.post(
+            "/api/patients",
+            json={
+                "full_name": "Aarav Sharma",
+                "age": 22,
+                "gender": "Male",
+                "phone": "9876543210",
+                "blood_group": "O+",
+                "emergency_contact": "9123456789",
+            },
+        )
+        self.assertEqual(missing_consent.status_code, 400)
+
+        # Re-correcting feedback for same query updates in place (no duplicate conflicting rows)
+        self.client.post(
+            "/api/feedback",
+            json={"user_query": "custom check desk", "predicted_intent": "hospital_faq", "corrected_intent": "wayfinding"},
+        )
+        fb2 = self.client.post(
+            "/api/feedback",
+            json={"user_query": "custom check desk", "predicted_intent": "wayfinding", "corrected_intent": "register_patient"},
+        ).get_json()
+        matching = [r for r in fb2["feedback_history"] if r["user_query"].lower() == "custom check desk"]
+        self.assertEqual(len(matching), 1)
+        self.assertEqual(matching[0]["corrected_intent"], "register_patient")
+
+        # Short timings query routes cleanly while "fever for 2 hours" still routes to symptoms
+        timings = self.client.post("/api/chat", json={"query": "timings?"}).get_json()
+        self.assertEqual(timings["intent"], "hospital_faq")
+        fever_hrs = self.client.post("/api/chat", json={"query": "I have had fever for 2 hours"}).get_json()
+        self.assertEqual(fever_hrs["intent"], "symptom_triage")
 
 
 if __name__ == "__main__":

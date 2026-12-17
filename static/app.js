@@ -209,7 +209,8 @@ function buildMiniQrSvg(seedText) {
 async function apiJson(url, options = {}) {
   try {
     const res = await fetch(url, options);
-    const data = await res.json();
+    let data = {};
+    try { data = await res.json(); } catch (_) { data = { ok: false, error: `Server returned status ${res.status}` }; }
     return { ok: res.ok, status: res.status, data };
   } catch (err) {
     showToast("Cannot reach local server. Check that python app.py is running.", "err");
@@ -346,6 +347,7 @@ function applyStaffModeUI(isStaff) {
 }
 
 function resetChatWindow() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   document.getElementById("chatMessages").innerHTML = `
     <div class="msg bot">
       <div class="msg-avatar" aria-hidden="true">AI</div>
@@ -441,6 +443,9 @@ function clearPatientScreen() {
   document.getElementById("receiptCard").classList.add("hidden");
   document.getElementById("receiptEmpty").classList.remove("hidden");
   document.getElementById("printSlipBtn").classList.add("hidden");
+  const pc = document.getElementById("printContainer");
+  if (pc) pc.innerHTML = "";
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   state.latestReceipt = null;
   state.selectedSlotId = null;
   renderSlots();
@@ -759,6 +764,16 @@ function setupVoiceSensor() {
     }
   }
 
+  window.cancelActiveVoice = () => {
+    hasSubmitted = true;
+    clearTimeout(silenceTimer);
+    if (recognition && listening) { try { recognition.abort(); } catch (_) {} }
+    listening = false;
+    waveBar.classList.add('hidden');
+    voiceBtn.classList.remove('listening');
+    voiceBtn.querySelector('span').textContent = 'Mic';
+  };
+
   function stopRecognitionCleanly() {
     clearTimeout(silenceTimer);
     if (recognition && listening) { try { recognition.stop(); } catch (_) {} }
@@ -865,13 +880,18 @@ function renderRecentPatients(patients) {
   });
 }
 
+let isRegisterInFlight = false;
 async function handleRegistrationSubmit(e) {
   e.preventDefault();
+  if (isRegisterInFlight) return;
+  isRegisterInFlight = true;
+  const submitBtn = e.target.querySelector('button[type="submit"]');
+  if (submitBtn) submitBtn.disabled = true;
   const alertEl = document.getElementById("regAlert");
   alertEl.textContent = "";
   alertEl.className = "inline-alert";
   const consentChecked = document.getElementById("regConsent").checked;
-  if (!consentChecked) { alertEl.textContent = "Please check the privacy consent box before registering."; alertEl.classList.add("err"); return; }
+  if (!consentChecked) { isRegisterInFlight = false; if (submitBtn) submitBtn.disabled = false; alertEl.textContent = "Please check the privacy consent box before registering."; alertEl.classList.add("err"); return; }
 
   const payload = {
     full_name: document.getElementById("regName").value,
@@ -889,6 +909,8 @@ async function handleRegistrationSubmit(e) {
     body: JSON.stringify(payload),
   });
 
+  isRegisterInFlight = false;
+  if (submitBtn) submitBtn.disabled = false;
   if (!ok || !data.ok) {
     alertEl.textContent = data.error || "Registration failed.";
     alertEl.classList.add("err");
@@ -942,6 +964,21 @@ async function handleSelfEraseSubmit(e) {
   renderDeptFilterPills();
   renderSlots();
   renderDashboardData(data);
+  // Clear stale patient verification in Smart Booking if it matched the erased patient
+  const bookInp = document.getElementById("bookPatientInput");
+  if (bookInp && bookInp.value.trim().toLowerCase() === patientCode.toLowerCase()) {
+    bookInp.value = "";
+    document.getElementById("patientVerifyStatus").textContent = "";
+  }
+  // Clear stale boarding pass if it belonged to erased patient
+  if (state.latestReceipt && String(state.latestReceipt.patient_code || "").toLowerCase() === patientCode.toLowerCase()) {
+    state.latestReceipt = null;
+    document.getElementById("receiptCard").classList.add("hidden");
+    document.getElementById("receiptEmpty").classList.remove("hidden");
+    document.getElementById("printSlipBtn").classList.add("hidden");
+    const pc = document.getElementById("printContainer");
+    if (pc) pc.innerHTML = "";
+  }
   syncHoloPassPreview(null);
   e.target.reset();
 }
@@ -1314,6 +1351,8 @@ function renderDashboardData(data) {
         });
         aBody.querySelectorAll(".cancel-btn").forEach((btn) => {
           btn.addEventListener("click", async () => {
+            if (btn.disabled) return;
+            btn.disabled = true;
             const { ok, data: r } = await apiJson(`/api/appointments/${encodeURIComponent(btn.dataset.token)}/cancel`, { method: "POST" });
             if (!ok || !r.ok) { showToast(r.error || "Could not cancel.", "err"); return; }
             state.slots = r.slots; renderDeptFilterPills(); renderSlots(); renderDashboardData(r); showToast(r.message, "ok");
@@ -1321,6 +1360,8 @@ function renderDashboardData(data) {
         });
         aBody.querySelectorAll(".delete-appt-btn").forEach((btn) => {
           btn.addEventListener("click", async () => {
+            if (btn.disabled) return;
+            btn.disabled = true;
             const { ok, data: r } = await apiJson(`/api/appointments/${encodeURIComponent(btn.dataset.token)}`, { method: "DELETE" });
             if (!ok || !r.ok) { showToast(r.error || "Could not delete.", "err"); return; }
             state.slots = r.slots; renderDeptFilterPills(); renderSlots(); renderDashboardData(r); showToast(r.message, "ok");
@@ -1414,6 +1455,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("chatForm").addEventListener("submit", (e) => {
     e.preventDefault();
+    if (window.cancelActiveVoice) window.cancelActiveVoice();
     const input = document.getElementById("chatInput");
     sendChatQuery(input.value, "text");
     input.value = "";
