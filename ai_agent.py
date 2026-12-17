@@ -1,12 +1,16 @@
 import re
+import threading
 import time
+import warnings
+from scipy.optimize import OptimizeWarning
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 
 import database
 
-# Supported intents for both classification and the Feedback correction dropdown
+warnings.filterwarnings("ignore", category=OptimizeWarning)
+
 INTENT_LABELS = {
     "greeting": "Greeting / Welcome",
     "symptom_triage": "Symptom Routing & Department Suggestion",
@@ -19,9 +23,7 @@ INTENT_LABELS = {
     "emergency": "Emergency & Trauma Alert",
 }
 
-# Base training corpus for the NLP intent classifier
 BASE_TRAINING_DATA = [
-    # Greeting
     ("hi", "greeting"),
     ("hello", "greeting"),
     ("hey there", "greeting"),
@@ -30,8 +32,8 @@ BASE_TRAINING_DATA = [
     ("good evening", "greeting"),
     ("namaste", "greeting"),
     ("hello reception", "greeting"),
+    ("thanks thank you", "greeting"),
 
-    # Emergency
     ("severe chest pain cannot breathe", "emergency"),
     ("heavy bleeding accident emergency", "emergency"),
     ("patient fainted unconscious right now", "emergency"),
@@ -43,7 +45,6 @@ BASE_TRAINING_DATA = [
     ("bad road accident head injury bleeding", "emergency"),
     ("collapsed on the floor not responding", "emergency"),
 
-    # Symptom triage
     ("i have high fever and body ache", "symptom_triage"),
     ("cough cold sore throat since two days", "symptom_triage"),
     ("my knee hurts after falling joint pain", "symptom_triage"),
@@ -61,8 +62,8 @@ BASE_TRAINING_DATA = [
     ("i feel dizzy and have numbness in fingers", "symptom_triage"),
     ("feeling nauseous vomiting and weak", "symptom_triage"),
     ("slipped and hurt my back badly", "symptom_triage"),
+    ("sore throat earache blocked nose", "symptom_triage"),
 
-    # Book appointment
     ("i want to book an appointment", "book_appointment"),
     ("schedule a doctor visit today", "book_appointment"),
     ("check available slots for cardiology", "book_appointment"),
@@ -71,8 +72,8 @@ BASE_TRAINING_DATA = [
     ("any free time slots for ent today", "book_appointment"),
     ("need a token for dermatology consultation", "book_appointment"),
     ("reserve appointment for pediatrics", "book_appointment"),
+    ("how do i book a doctor slot", "book_appointment"),
 
-    # Wayfinding
     ("where is cardiology department", "wayfinding"),
     ("directions to orthopedics room", "wayfinding"),
     ("how do i get to pediatrics floor", "wayfinding"),
@@ -81,16 +82,16 @@ BASE_TRAINING_DATA = [
     ("guide me to dermatology clinic", "wayfinding"),
     ("where is general medicine opd", "wayfinding"),
     ("route to pharmacy and reception", "wayfinding"),
+    ("show me the hospital floor map", "wayfinding"),
 
-    # Doctor info
     ("who are the doctors in cardiology", "doctor_info"),
     ("list all available doctors", "doctor_info"),
     ("is dr ananya rao available", "doctor_info"),
     ("which doctor handles neurology", "doctor_info"),
     ("show me pediatricians on duty", "doctor_info"),
     ("doctor details and room numbers", "doctor_info"),
+    ("who is on duty today", "doctor_info"),
 
-    # Token status
     ("check my token status GEN-001", "token_status"),
     ("what is the current waiting time", "token_status"),
     ("how long is the queue in cardiology", "token_status"),
@@ -98,7 +99,6 @@ BASE_TRAINING_DATA = [
     ("show live queue status", "token_status"),
     ("wait time for orthopedics", "token_status"),
 
-    # Hospital FAQ
     ("what are the hospital visiting hours", "hospital_faq"),
     ("how much is the consultation fee", "hospital_faq"),
     ("is pharmacy open 24 hours", "hospital_faq"),
@@ -106,7 +106,6 @@ BASE_TRAINING_DATA = [
     ("where is parking and ambulance contact", "hospital_faq"),
     ("what are opd timings and fees", "hospital_faq"),
 
-    # Register patient
     ("i am a new patient how to register", "register_patient"),
     ("register me at reception", "register_patient"),
     ("create patient id card", "register_patient"),
@@ -114,34 +113,34 @@ BASE_TRAINING_DATA = [
     ("need to sign up as a patient", "register_patient"),
 ]
 
-# Keyword map for routing symptoms and names to hospital departments
 DEPARTMENT_KEYWORDS = {
     "Emergency & Trauma": [
-        "emergency", "trauma", "accident", "bleeding", "unconscious",
-        "fainted", "collapsed", "heart attack", "stroke", "cannot breathe",
-        "can't breathe", "breathing trouble", "severe chest pain", "burn",
-        "head injury", "urgent",
+        "emergency", "trauma", "accident", "heavy bleeding", "bleeding",
+        "unconscious", "fainted", "collapsed", "heart attack", "stroke",
+        "cannot breathe", "can't breathe", "breathing trouble",
+        "severe chest pain", "severe burn", "head injury", "trauma bay",
     ],
     "Cardiology": [
-        "cardiology", "cardiologist", "heart", "chest", "blood pressure",
-        "bp", "palpitation", "ecg", "cardiac",
+        "cardiology", "cardiologist", "heart", "chest pain", "chest tightness",
+        "blood pressure", "bp", "palpitation", "palpitations", "ecg", "cardiac",
     ],
     "Orthopedics": [
         "orthopedic", "orthopedics", "ortho", "bone", "fracture", "broken",
-        "joint", "knee", "back pain", "spine", "shoulder", "sprain", "x-ray",
-        "fell", "fall", "falling", "stairs", "slipped", "ankle", "wrist",
-        "leg", "arm", "twisted", "swollen", "injury", "injured",
+        "joint", "joint pain", "knee", "back pain", "spine", "shoulder",
+        "sprain", "x-ray", "xray", "fell", "fell down", "stairs", "slipped",
+        "ankle", "wrist", "leg", "arm", "twisted", "swollen", "injury", "injured",
     ],
     "Pediatrics": [
-        "pediatric", "pediatrics", "pediatrician", "child", "baby",
-        "infant", "kid", "toddler", "vaccination",
+        "pediatric", "pediatrics", "pediatrician", "child", "child specialist",
+        "baby", "infant", "kid", "toddler", "vaccination",
     ],
     "Dermatology": [
         "dermatology", "dermatologist", "skin", "rash", "itch", "itching",
-        "allergy", "acne", "hair", "eczema", "spots",
+        "allergy", "acne", "hair fall", "eczema", "red spots", "pimples",
     ],
     "ENT": [
-        "ent", "ear", "nose", "throat", "sinus", "hearing", "tonsil", "voice",
+        "ent", "ear", "ear pain", "earache", "nose", "blocked nose",
+        "throat", "sore throat", "sinus", "hearing", "tonsil", "voice",
     ],
     "Neurology": [
         "neurology", "neurologist", "neuro", "migraine", "headache",
@@ -149,115 +148,173 @@ DEPARTMENT_KEYWORDS = {
     ],
     "General Medicine": [
         "general medicine", "general", "fever", "cold", "cough", "flu",
-        "body ache", "weakness", "stomach", "vomit", "vomiting", "nausea",
-        "infection", "checkup", "opd",
+        "body ache", "weakness", "stomach", "stomach pain", "vomit",
+        "vomiting", "nausea", "nauseous", "infection", "checkup", "opd",
     ],
 }
 
 EMERGENCY_TRIGGERS = [
     "heart attack", "heavy bleeding", "unconscious", "fainted", "collapsed",
     "cannot breathe", "can't breathe", "stroke", "severe chest pain",
-    "head injury", "accident", "trauma", "emergency",
+    "head injury", "severe burn", "road accident", "trauma", "emergency",
 ]
+
+STOPWORD_FRAGMENTS = {
+    "i", "me", "my", "the", "a", "an", "from", "to", "in", "on", "at", "of",
+    "is", "are", "was", "have", "has", "had", "do", "does", "can", "could",
+    "please", "want", "need", "help", "main", "and", "or", "but", "this", "that",
+}
+
+
+def _word_match(text_lower, phrase):
+    pattern = r"(?<!\w)" + re.escape(phrase) + r"(?!\w)"
+    return re.search(pattern, text_lower) is not None
 
 
 class HospitalReceptionAgent:
     def __init__(self):
+        self._lock = threading.RLock()
         self.pipeline = None
         self.training_samples = 0
         self.feedback_samples = 0
         self.train()
 
     def train(self):
-        """Train (or retrain) the NLP intent classifier using base data + verified feedback."""
-        texts = [text for text, _ in BASE_TRAINING_DATA]
-        labels = [label for _, label in BASE_TRAINING_DATA]
+        with self._lock:
+            texts = [text for text, _ in BASE_TRAINING_DATA]
+            labels = [label for _, label in BASE_TRAINING_DATA]
 
-        feedback_rows = database.get_all_feedback()
-        self.feedback_samples = len(feedback_rows)
+            feedback_rows = database.get_all_feedback()
+            self.feedback_samples = len(feedback_rows)
 
-        # Upweight verified human feedback so corrections take effect immediately
-        for row in feedback_rows:
-            for _ in range(6):
-                texts.append(row["user_query"])
-                labels.append(row["corrected_intent"])
+            for row in feedback_rows:
+                for _ in range(8):
+                    texts.append(row["user_query"])
+                    labels.append(row["corrected_intent"])
 
-        self.pipeline = Pipeline(
-            [
-                ("tfidf", TfidfVectorizer(ngram_range=(1, 2), lowercase=True)),
-                ("clf", LogisticRegression(max_iter=1000, C=4.0)),
-            ]
-        )
-        self.pipeline.fit(texts, labels)
-        self.training_samples = len(texts)
+            pipeline = Pipeline(
+                [
+                    ("tfidf", TfidfVectorizer(ngram_range=(1, 2), lowercase=True)),
+                    ("clf", LogisticRegression(max_iter=1000, C=6.0, class_weight="balanced")),
+                ]
+            )
+            pipeline.fit(texts, labels)
+            self.pipeline = pipeline
+            self.training_samples = len(texts)
+
+    def _detect_doctor(self, text_lower):
+        for doc in database.get_doctors():
+            full_lower = doc["name"].lower()
+            parts = [p for p in re.split(r"[\s.]+", full_lower) if len(p) >= 3 and p != "dr"]
+            if full_lower in text_lower or any(_word_match(text_lower, p) for p in parts):
+                return doc
+        return None
 
     def _detect_department(self, text_lower):
+        scores = {}
         for dept_name, keywords in DEPARTMENT_KEYWORDS.items():
+            score = 0
             for kw in keywords:
-                if kw in text_lower:
-                    return dept_name
-        return None
+                if _word_match(text_lower, kw):
+                    score += 2 if " " in kw else 1
+            if score > 0:
+                scores[dept_name] = score
+        if not scores:
+            return None
+        return max(scores, key=lambda d: scores[d])
 
     def _extract_token(self, text):
         match = re.search(r"\b([A-Za-z]{3}-\d{3})\b", text)
         return match.group(1).upper() if match else None
 
+    def _is_meaningless_fragment(self, text_lower):
+        words = re.findall(r"[a-z0-9]+", text_lower)
+        if not words:
+            return True
+        if all(w in STOPWORD_FRAGMENTS for w in words):
+            return True
+        return False
+
     def _predict_intent(self, text):
         text_lower = text.lower().strip()
 
-        # High-priority deterministic overrides (safety + exact token codes)
-        if any(trigger in text_lower for trigger in EMERGENCY_TRIGGERS):
+        if any(_word_match(text_lower, trigger) for trigger in EMERGENCY_TRIGGERS):
             return "emergency", 0.99
 
         if self._extract_token(text):
             return "token_status", 0.98
 
-        probs = self.pipeline.predict_proba([text_lower])[0]
-        classes = self.pipeline.classes_
+        if self._is_meaningless_fragment(text_lower):
+            return "hospital_faq", 0.0
+
+        with self._lock:
+            vec = self.pipeline.named_steps["tfidf"].transform([text_lower])
+            if vec.nnz == 0:
+                dept = self._detect_department(text_lower)
+                if dept == "Emergency & Trauma":
+                    return "emergency", 0.88
+                if dept:
+                    return "symptom_triage", 0.74
+                return "hospital_faq", 0.0
+            probs = self.pipeline.predict_proba([text_lower])[0]
+            classes = self.pipeline.classes_
+
         best_idx = int(probs.argmax())
         intent = str(classes[best_idx])
         confidence = round(float(probs[best_idx]), 2)
 
-        # If ML confidence is low but a clinical department/injury keyword matched, route smartly
-        if confidence < 0.35:
+        non_symptom_cues = (
+            "where", "floor", "wing", "direction", "directions", "locate", "route", "map",
+            "book", "slot", "slots", "appointment", "schedule", "reserve",
+            "doctor", "doctors", "dr", "wait", "waiting", "queue", "token",
+            "fee", "fees", "hours", "timing", "timings", "register", "sign up",
+        )
+        has_non_symptom_cue = any(_word_match(text_lower, cue) for cue in non_symptom_cues)
+        if confidence < 0.25 and not has_non_symptom_cue:
             dept = self._detect_department(text_lower)
             if dept == "Emergency & Trauma":
-                return "emergency", 0.85
+                return "emergency", 0.88
             if dept:
-                return "symptom_triage", 0.72
+                return "symptom_triage", 0.74
 
         return intent, confidence
 
     def process_query(self, raw_query, sensor_type="text"):
-        """Execute the 5-Stage AI Operational Cycle: Input -> Processing -> Decision -> Action -> Feedback."""
         start_time = time.perf_counter()
-        cleaned_query = raw_query.strip()
+        cleaned_query = str(raw_query or "").strip()[:500]
 
         if not cleaned_query:
             return {
+                "query": "",
                 "reply": "Please type or speak your request so I can assist you.",
                 "intent": "greeting",
+                "intent_label": INTENT_LABELS["greeting"],
                 "confidence": 1.0,
+                "response_time_ms": 0.0,
                 "suggested_tab": None,
                 "department": None,
                 "slots": [],
                 "cycle": [],
             }
 
-        # STAGE 1: INPUT (Perceive)
         stage_1 = {
             "stage": "01 Input",
-            "detail": f"Captured via {sensor_type} sensor: \"{cleaned_query}\"",
+            "detail": f'Captured via {sensor_type} sensor: "{cleaned_query}"',
         }
 
-        # STAGE 2: PROCESSING (Understand)
         intent, confidence = self._predict_intent(cleaned_query)
-        detected_dept_name = self._detect_department(cleaned_query.lower())
+        text_lower = cleaned_query.lower()
+        detected_doc = self._detect_doctor(text_lower)
+        detected_dept_name = self._detect_department(text_lower)
+        if not detected_dept_name and detected_doc:
+            detected_dept_name = detected_doc["department_name"]
         detected_token = self._extract_token(cleaned_query)
 
         entities = []
         if detected_dept_name:
             entities.append(f"Department={detected_dept_name}")
+        if detected_doc:
+            entities.append(f"Doctor={detected_doc['name']}")
         if detected_token:
             entities.append(f"Token={detected_token}")
 
@@ -269,7 +326,6 @@ class HospitalReceptionAgent:
             ),
         }
 
-        # STAGE 3 & 4: DECISION (Check live DB) & ACTION (Formulate response + UI trigger)
         reply = ""
         suggested_tab = None
         dept_info = None
@@ -277,21 +333,21 @@ class HospitalReceptionAgent:
         decision_detail = ""
         action_detail = ""
 
-        if confidence < 0.25 and not detected_dept_name and not detected_token:
-            decision_detail = "Confidence below 25% threshold with no clear entity; avoided guessing."
+        if confidence < 0.28 and not detected_dept_name and not detected_token and not detected_doc:
+            decision_detail = "Low-confidence or incomplete phrase; requested clarification instead of guessing."
             reply = (
-                "I'm not fully sure how to route that request yet. Could you share your symptoms "
-                "(e.g., fever, leg injury, chest pain), the department you need, or whether you want "
-                "to book a slot or find directions? You can also tag the correct category in Stage 5 Feedback so I learn this phrase."
+                "Could you share a bit more detail? Tell me your symptoms (e.g., fever, leg injury, migraine), "
+                "the department or doctor you need, or whether you want to book a slot or find directions. "
+                "You can also teach me this phrase in Stage 5 Live Retraining."
             )
-            action_detail = "Requested clarification and invited Stage 5 feedback training."
+            action_detail = "Prompted patient for clarification and enabled Stage 5 feedback."
 
         elif intent == "greeting":
             decision_detail = "No database lock needed; ready to route patient to reception modules."
             reply = (
-                "Welcome to Hospital Reception Assistant AI. I can help you register as a patient, "
-                "route symptoms to the right department, book a live doctor slot, check queue wait times, "
-                "or guide you to any wing. How can I help you today?"
+                "Welcome to Hospital Reception Assistant AI. I can help you check in fast, "
+                "route symptoms to the right department, lock a conflict-free doctor slot, check wait times, "
+                "or trace routes on our interactive floor map. How can I assist you?"
             )
             action_detail = "Displayed welcome prompt and quick-action options."
 
@@ -327,14 +383,26 @@ class HospitalReceptionAgent:
                 f"Based on your query, the recommended department is {dept_info['name']} "
                 f"({dept_info['floor']}, {dept_info['wing']}). {next_slot_text} "
                 f"Consultation fee: ₹{dept_info['consultation_fee']}. "
-                f"Note: This is reception routing only, not a medical diagnosis. "
-                f"You can switch to Smart Booking to lock a slot right away."
+                f"Note: This is reception routing only, not a medical diagnosis."
             )
             suggested_tab = "booking"
             action_detail = f"Recommended {dept_info['name']} and surfaced {min(len(open_slots), 4)} open slots."
 
         elif intent == "book_appointment":
-            if detected_dept_name:
+            if detected_doc:
+                dept_info = database.get_department_by_name(detected_doc["department_name"])
+                open_slots = database.get_available_slots(doctor_id=detected_doc["id"])
+                decision_detail = f"Queried live slots for {detected_doc['name']}: {len(open_slots)} open."
+                if open_slots:
+                    preview = ", ".join(s["slot_time"] for s in open_slots[:4])
+                    reply = (
+                        f"{detected_doc['name']} ({detected_doc['department_name']}, Room {detected_doc['room_no']}) "
+                        f"has {len(open_slots)} open slots today: {preview}. "
+                        f"Click below to open Smart Booking and lock your time."
+                    )
+                else:
+                    reply = f"{detected_doc['name']} has no open slots left today. Check other doctors in {detected_doc['department_name']}."
+            elif detected_dept_name:
                 dept_info = database.get_department_by_name(detected_dept_name)
                 open_slots = database.get_available_slots(department_id=dept_info["id"])
                 decision_detail = f"Queried live slots for {dept_info['name']}: {len(open_slots)} available."
@@ -345,18 +413,18 @@ class HospitalReceptionAgent:
                     reply = (
                         f"I found {len(open_slots)} open slots in {dept_info['name']}. "
                         f"Earliest options: {preview}. "
-                        f"Open the Smart Booking tab to confirm your slot and get an instant queue token."
+                        f"Open Smart Booking below to confirm your slot and get an instant queue token."
                     )
                 else:
-                    reply = f"All slots in {dept_info['name']} are currently booked. Please check another department or desk."
+                    reply = f"All slots in {dept_info['name']} are currently booked. Please check another department."
             else:
                 all_open = database.get_available_slots()
                 open_slots = all_open[:6]
                 decision_detail = f"Checked hospital-wide schedule: {len(all_open)} total open slots across 8 departments."
                 reply = (
-                    f"There are {len(all_open)} open doctor slots across our departments right now. "
+                    f"There are {len(all_open)} open doctor slots across all 8 departments right now. "
                     f"Tell me your symptoms or preferred department (e.g., Cardiology, General Medicine, Orthopedics), "
-                    f"or open the Smart Booking tab to pick a doctor and time."
+                    f"or open Smart Booking below to pick a doctor and time."
                 )
             suggested_tab = "booking"
             action_detail = "Prepared live slot availability and directed user to Smart Booking."
@@ -374,12 +442,21 @@ class HospitalReceptionAgent:
                 depts = database.get_all_departments()
                 decision_detail = f"Loaded directory for all {len(depts)} hospital departments."
                 floors = "; ".join(f"{d['name']} ({d['floor']}, {d['wing']})" for d in depts)
-                reply = f"Here is our hospital directory: {floors}. Ask for any specific department for step-by-step directions."
+                reply = f"Hospital directory: {floors}. Open the Floor Blueprint to trace live routes."
             suggested_tab = "wayfinding"
             action_detail = "Rendered turn-by-turn wayfinding guidance."
 
         elif intent == "doctor_info":
-            if detected_dept_name:
+            if detected_doc:
+                dept_info = database.get_department_by_name(detected_doc["department_name"])
+                open_slots = database.get_available_slots(doctor_id=detected_doc["id"])
+                decision_detail = f"Fetched profile & {len(open_slots)} live slots for {detected_doc['name']}."
+                reply = (
+                    f"{detected_doc['name']} ({detected_doc['qualification']}) is in {detected_doc['department_name']}, "
+                    f"Room {detected_doc['room_no']} ({detected_doc['floor']}, {detected_doc['wing']}). "
+                    f"Consultation fee: ₹{detected_doc['consultation_fee']}. Open slots today: {len(open_slots)}."
+                )
+            elif detected_dept_name:
                 dept_info = database.get_department_by_name(detected_dept_name)
                 docs = database.get_doctors(department_id=dept_info["id"])
                 decision_detail = f"Fetched {len(docs)} doctors on duty in {dept_info['name']}."
@@ -393,7 +470,7 @@ class HospitalReceptionAgent:
                 doc_list = "; ".join(
                     f"{d['name']} — {d['department_name']} (Room {d['room_no']})" for d in docs[:5]
                 )
-                reply = f"We currently have {len(docs)} doctors on duty, including: {doc_list}. Ask about a specific department to see exact slots."
+                reply = f"We currently have {len(docs)} doctors on duty, including: {doc_list}. Ask about a specific department to view exact slots."
             suggested_tab = "booking"
             action_detail = "Displayed verified doctor roster and room assignments."
 
@@ -403,12 +480,13 @@ class HospitalReceptionAgent:
                 decision_detail = f"Looked up token {detected_token} in appointments table."
                 if appt:
                     reply = (
-                        f"Token {appt['token_number']} is {appt['status']} for {appt['patient_name']} "
-                        f"with {appt['doctor_name']} ({appt['department_name']}) at {appt['slot_time']}. "
-                        f"Please proceed to {appt['floor']}, {appt['wing']}, Room {appt['room_no']}."
+                        f"Token {appt['token_number']} is {appt['status']} for {appt['department_name']} "
+                        f"with {appt['doctor_name']} at {appt['slot_time']}. "
+                        f"Location: {appt['floor']}, {appt['wing']}, Room {appt['room_no']}. "
+                        f"(Personal patient details are hidden on the public kiosk for privacy.)"
                     )
                 else:
-                    reply = f"I could not find token {detected_token}. Please verify the token format (e.g., GEN-001) or check the Queue Board."
+                    reply = f"I could not find token {detected_token}. Please verify the format (e.g., GEN-001) or check the Queue Board."
             else:
                 queue = database.get_queue_summary()
                 decision_detail = "Computed real-time wait estimates across all departments."
@@ -416,21 +494,21 @@ class HospitalReceptionAgent:
                     f"{q['department_name']}: ~{q['est_wait_mins']} min ({q['active_tokens']} waiting)"
                     for q in queue[:4]
                 )
-                reply = f"Live queue snapshot — {summary_text}. Check the Live Queue & Metrics tab for every department."
+                reply = f"Live queue snapshot — {summary_text}. Open Live Queue for every department."
             suggested_tab = "dashboard"
             action_detail = "Returned live token lookup / wait-time metrics."
 
         elif intent == "register_patient":
             decision_detail = "Verified digital onboarding requirements (Name, Age, Gender, Phone, Blood Group)."
             reply = (
-                "You can register in under 30 seconds using the Fast Registration tab. "
-                "Enter your full name, age, gender, 10-digit phone number, blood group, and emergency contact "
-                "to get an instant digital Patient ID (PAT-XXXX)."
+                "You can check in under 30 seconds in Fast Check-In. "
+                "Enter your full name, age, gender, 10-digit mobile, blood group, and emergency contact "
+                "to receive an instant 3D digital Patient Pass (PAT-XXXX)."
             )
             suggested_tab = "register"
-            action_detail = "Guided patient to Fast Registration form."
+            action_detail = "Guided patient to Fast Check-In."
 
-        else:  # hospital_faq
+        else:
             decision_detail = "Matched query against verified hospital policy & facility knowledge base."
             reply = (
                 "Hospital Info: Standard OPD hours are 08:00 AM – 08:00 PM (Emergency & Pharmacy open 24/7). "
@@ -446,11 +524,12 @@ class HospitalReceptionAgent:
 
         stage_3 = {"stage": "03 Decision", "detail": decision_detail}
         stage_4 = {"stage": "04 Action", "detail": f"{action_detail} ({elapsed_ms} ms)"}
+        corr_word = "correction" if self.feedback_samples == 1 else "corrections"
         stage_5 = {
             "stage": "05 Feedback",
             "detail": (
-                f"Ready for user verification (model trained on {self.training_samples} samples, "
-                f"{self.feedback_samples} verified corrections)."
+                f"Ready for verification (model trained on {self.training_samples} samples, "
+                f"{self.feedback_samples} verified {corr_word})."
             ),
         }
 
@@ -468,31 +547,15 @@ class HospitalReceptionAgent:
         }
 
     def record_feedback(self, user_query, predicted_intent, corrected_intent):
-        """Stage 5 Feedback: persist verified correction and immediately retrain the ML model."""
+        cleaned = str(user_query or "").strip()[:500]
+        if not cleaned:
+            return False, "Cannot save feedback for an empty query."
         if corrected_intent not in INTENT_LABELS:
             return False, "Invalid intent label."
-        database.save_feedback(user_query, predicted_intent, corrected_intent)
+        database.save_feedback(cleaned, predicted_intent, corrected_intent)
         self.train()
+        corr_word = "correction" if self.feedback_samples == 1 else "corrections"
         return True, (
             f"Feedback saved! Agent retrained with {self.feedback_samples} verified "
-            f"correction(s) ({self.training_samples} total training samples)."
+            f"{corr_word} ({self.training_samples} total training samples)."
         )
-
-
-if __name__ == "__main__":
-    database.init_db()
-    agent = HospitalReceptionAgent()
-
-    test_queries = [
-        "I fell down the stairs",
-        "I have a migraine and feel dizzy",
-        "Where is the cardiology department?",
-        "Severe chest pain and cannot breathe!",
-        "random gibberish xyz",
-    ]
-
-    for q in test_queries:
-        res = agent.process_query(q)
-        print(f"\nQuery: {q}")
-        print(f"Intent: {res['intent']} (confidence: {res['confidence']})")
-        print(f"Reply: {res['reply']}")

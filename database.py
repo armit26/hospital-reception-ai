@@ -5,15 +5,31 @@ from pathlib import Path
 DB_PATH = Path(__file__).parent / "hospital.db"
 
 
-def get_connection():
-    conn = sqlite3.connect(DB_PATH)
+def get_connection(db_path=None):
+    target = Path(db_path) if db_path else DB_PATH
+    conn = sqlite3.connect(target, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA journal_mode = WAL;")
     return conn
 
 
-def init_db():
-    conn = get_connection()
+def mask_name(full_name):
+    parts = [p for p in str(full_name or "").split() if p]
+    if not parts:
+        return "Protected"
+    return " ".join(p[0] + "*" * max(len(p) - 1, 2) for p in parts)
+
+
+def mask_phone(phone):
+    digits = "".join(ch for ch in str(phone or "") if ch.isdigit())
+    if len(digits) < 4:
+        return "••••••••••"
+    return "•" * (len(digits) - 4) + digits[-4:]
+
+
+def init_db(db_path=None):
+    conn = get_connection(db_path)
     cur = conn.cursor()
 
     cur.executescript(
@@ -65,7 +81,7 @@ def init_db():
             patient_id INTEGER NOT NULL,
             doctor_id INTEGER NOT NULL,
             department_id INTEGER NOT NULL,
-            slot_id INTEGER UNIQUE NOT NULL,
+            slot_id INTEGER NOT NULL,
             slot_time TEXT NOT NULL,
             symptoms TEXT,
             status TEXT NOT NULL DEFAULT 'Confirmed',
@@ -75,6 +91,10 @@ def init_db():
             FOREIGN KEY (department_id) REFERENCES departments(id),
             FOREIGN KEY (slot_id) REFERENCES slots(id)
         );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_active_slot_booking
+        ON appointments(slot_id)
+        WHERE status = 'Confirmed';
 
         CREATE TABLE IF NOT EXISTS feedback (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -95,7 +115,39 @@ def init_db():
         """
     )
 
-    # Seed initial hospital data only once
+    table_sql_row = cur.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='appointments'"
+    ).fetchone()
+    if table_sql_row and "slot_id INTEGER UNIQUE NOT NULL" in table_sql_row["sql"]:
+        cur.executescript(
+            """
+            PRAGMA foreign_keys = OFF;
+            CREATE TABLE appointments_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                token_number TEXT UNIQUE NOT NULL,
+                patient_id INTEGER NOT NULL,
+                doctor_id INTEGER NOT NULL,
+                department_id INTEGER NOT NULL,
+                slot_id INTEGER NOT NULL,
+                slot_time TEXT NOT NULL,
+                symptoms TEXT,
+                status TEXT NOT NULL DEFAULT 'Confirmed',
+                booked_at TEXT NOT NULL,
+                FOREIGN KEY (patient_id) REFERENCES patients(id),
+                FOREIGN KEY (doctor_id) REFERENCES doctors(id),
+                FOREIGN KEY (department_id) REFERENCES departments(id),
+                FOREIGN KEY (slot_id) REFERENCES slots(id)
+            );
+            INSERT INTO appointments_new SELECT * FROM appointments;
+            DROP TABLE appointments;
+            ALTER TABLE appointments_new RENAME TO appointments;
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_active_slot_booking
+            ON appointments(slot_id)
+            WHERE status = 'Confirmed';
+            PRAGMA foreign_keys = ON;
+            """
+        )
+
     cur.execute("SELECT COUNT(*) AS count FROM departments")
     if cur.fetchone()["count"] == 0:
         departments_seed = [
@@ -218,21 +270,12 @@ def init_db():
         doctors = cur.fetchall()
 
         standard_slots = [
-            "09:30 AM",
-            "10:00 AM",
-            "10:30 AM",
-            "11:00 AM",
-            "11:30 AM",
-            "02:00 PM",
-            "02:30 PM",
-            "03:00 PM",
-            "04:00 PM",
+            "09:30 AM", "10:00 AM", "10:30 AM", "11:00 AM", "11:30 AM",
+            "02:00 PM", "02:30 PM", "03:00 PM", "04:00 PM",
         ]
         emergency_slots = [
-            "Immediate - Bay 1",
-            "Immediate - Bay 2",
-            "Immediate - Bay 3",
-            "Immediate - Bay 4",
+            "Immediate - Bay 1", "Immediate - Bay 2",
+            "Immediate - Bay 3", "Immediate - Bay 4",
         ]
 
         slot_rows = []
@@ -262,18 +305,26 @@ def get_all_departments():
 
 
 def get_department_by_name(name):
+    if not name:
+        return None
     conn = get_connection()
+    cleaned = str(name).strip()
     row = conn.execute(
-        "SELECT * FROM departments WHERE LOWER(name) LIKE LOWER(?)",
-        (f"%{name}%",),
+        "SELECT * FROM departments WHERE LOWER(name) = LOWER(?)",
+        (cleaned,),
     ).fetchone()
+    if not row:
+        row = conn.execute(
+            "SELECT * FROM departments WHERE LOWER(name) LIKE LOWER(?)",
+            (f"%{cleaned}%",),
+        ).fetchone()
     conn.close()
     return dict(row) if row else None
 
 
 def get_doctors(department_id=None):
     conn = get_connection()
-    if department_id:
+    if department_id is not None:
         rows = conn.execute(
             """
             SELECT d.*, dep.name AS department_name, dep.floor, dep.wing, dep.consultation_fee
@@ -310,13 +361,13 @@ def get_available_slots(doctor_id=None, department_id=None):
         WHERE s.is_booked = 0
     """
     params = []
-    if doctor_id:
+    if doctor_id is not None:
         query += " AND d.id = ?"
         params.append(doctor_id)
-    if department_id:
+    if department_id is not None:
         query += " AND dep.id = ?"
         params.append(department_id)
-    query += " ORDER BY s.id"
+    query += " ORDER BY dep.id, d.id, s.id"
 
     rows = conn.execute(query, params).fetchall()
     conn.close()
@@ -325,51 +376,102 @@ def get_available_slots(doctor_id=None, department_id=None):
 
 def register_patient(full_name, age, gender, phone, blood_group, emergency_contact):
     conn = get_connection()
-    cur = conn.cursor()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.cursor()
 
-    existing = cur.execute(
-        "SELECT * FROM patients WHERE phone = ?", (phone,)
-    ).fetchone()
-    if existing:
+        existing = cur.execute(
+            "SELECT * FROM patients WHERE phone = ?", (phone,)
+        ).fetchone()
+        if existing:
+            conn.rollback()
+            return dict(existing), True
+
+        seq_row = cur.execute(
+            "SELECT seq FROM sqlite_sequence WHERE name = 'patients'"
+        ).fetchone()
+        max_id = seq_row["seq"] if seq_row else (
+            cur.execute("SELECT COALESCE(MAX(id), 0) FROM patients").fetchone()[0]
+        )
+        patient_code = f"PAT-{max_id + 1001}"
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        cur.execute(
+            """
+            INSERT INTO patients
+            (patient_code, full_name, age, gender, phone, blood_group, emergency_contact, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (patient_code, full_name, age, gender, phone, blood_group, emergency_contact, now),
+        )
+        conn.commit()
+        new_patient = dict(
+            cur.execute("SELECT * FROM patients WHERE id = ?", (cur.lastrowid,)).fetchone()
+        )
+        return new_patient, False
+    finally:
         conn.close()
-        return dict(existing), True  # already registered
-
-    next_num = cur.execute(
-        "SELECT COALESCE(MAX(id), 0) + 1001 AS next_num FROM patients"
-    ).fetchone()["next_num"]
-    patient_code = f"PAT-{next_num}"
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    cur.execute(
-        """
-        INSERT INTO patients
-        (patient_code, full_name, age, gender, phone, blood_group, emergency_contact, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (patient_code, full_name, age, gender, phone, blood_group, emergency_contact, now),
-    )
-    conn.commit()
-    new_patient = dict(
-        cur.execute("SELECT * FROM patients WHERE id = ?", (cur.lastrowid,)).fetchone()
-    )
-    conn.close()
-    return new_patient, False
 
 
 def find_patient(identifier):
+    if not identifier:
+        return None
     conn = get_connection()
+    cleaned = str(identifier).strip()
+    digits = "".join(ch for ch in cleaned if ch.isdigit())
     row = conn.execute(
         """
         SELECT * FROM patients
-        WHERE LOWER(patient_code) = LOWER(?) OR phone = ?
+        WHERE LOWER(patient_code) = LOWER(?) OR phone = ? OR (LENGTH(?) = 10 AND phone = ?)
         """,
-        (identifier.strip(), identifier.strip()),
+        (cleaned, cleaned, digits, digits),
     ).fetchone()
     conn.close()
     return dict(row) if row else None
 
 
-def get_recent_patients(limit=25):
+def delete_patient(patient_code, verify_phone=None):
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.cursor()
+        patient = cur.execute(
+            "SELECT * FROM patients WHERE LOWER(patient_code) = LOWER(?)",
+            (str(patient_code or "").strip(),),
+        ).fetchone()
+
+        if not patient:
+            conn.rollback()
+            return False, f"Patient '{patient_code}' not found."
+
+        if verify_phone is not None:
+            cleaned_phone = "".join(ch for ch in str(verify_phone) if ch.isdigit())
+            if patient["phone"] != cleaned_phone:
+                conn.rollback()
+                return False, "Verification failed: Patient ID and registered mobile number do not match."
+
+        active_slots = cur.execute(
+            "SELECT slot_id FROM appointments WHERE patient_id = ? AND status = 'Confirmed'",
+            (patient["id"],),
+        ).fetchall()
+        released_count = 0
+        for row in active_slots:
+            cur.execute("UPDATE slots SET is_booked = 0 WHERE id = ?", (row["slot_id"],))
+            released_count += cur.rowcount
+
+        cur.execute("DELETE FROM appointments WHERE patient_id = ?", (patient["id"],))
+        cur.execute("DELETE FROM patients WHERE id = ?", (patient["id"],))
+        conn.commit()
+
+        slot_note = (
+            f" and released {released_count} booked slot(s)" if released_count else ""
+        )
+        return True, f"Permanently erased patient record {patient['patient_code']}{slot_note}."
+    finally:
+        conn.close()
+
+
+def get_recent_patients(limit=50):
     conn = get_connection()
     rows = conn.execute(
         "SELECT * FROM patients ORDER BY id DESC LIMIT ?", (limit,)
@@ -380,61 +482,139 @@ def get_recent_patients(limit=25):
 
 def book_appointment(patient_id, slot_id, symptoms=""):
     conn = get_connection()
-    cur = conn.cursor()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.cursor()
 
-    # Atomic check-and-lock for conflict-free booking
-    cur.execute(
-        "UPDATE slots SET is_booked = 1 WHERE id = ? AND is_booked = 0",
-        (slot_id,),
-    )
-    if cur.rowcount == 0:
+        if not cur.execute("SELECT id FROM patients WHERE id = ?", (patient_id,)).fetchone():
+            conn.rollback()
+            return None, "Patient record no longer exists. Please register again."
+
+        cur.execute(
+            "UPDATE slots SET is_booked = 1 WHERE id = ? AND is_booked = 0",
+            (slot_id,),
+        )
+        if cur.rowcount == 0:
+            conn.rollback()
+            return None, "Slot is already booked or invalid. Please pick another slot."
+
+        slot_info = cur.execute(
+            """
+            SELECT s.id AS slot_id, s.slot_time,
+                   d.id AS doctor_id, d.name AS doctor_name, d.room_no,
+                   dep.id AS department_id, dep.name AS department_name,
+                   dep.token_prefix, dep.floor, dep.wing, dep.directions, dep.consultation_fee
+            FROM slots s
+            JOIN doctors d ON s.doctor_id = d.id
+            JOIN departments dep ON d.department_id = dep.id
+            WHERE s.id = ?
+            """,
+            (slot_id,),
+        ).fetchone()
+
+        existing_tokens = cur.execute(
+            "SELECT token_number FROM appointments WHERE department_id = ?",
+            (slot_info["department_id"],),
+        ).fetchall()
+        max_num = 0
+        for r in existing_tokens:
+            try:
+                num = int(r["token_number"].split("-")[-1])
+                if num > max_num:
+                    max_num = num
+            except ValueError:
+                pass
+        token_number = f"{slot_info['token_prefix']}-{max_num + 1:03d}"
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        cur.execute(
+            """
+            INSERT INTO appointments
+            (token_number, patient_id, doctor_id, department_id, slot_id, slot_time, symptoms, status, booked_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'Confirmed', ?)
+            """,
+            (
+                token_number,
+                patient_id,
+                slot_info["doctor_id"],
+                slot_info["department_id"],
+                slot_id,
+                slot_info["slot_time"],
+                symptoms,
+                now,
+            ),
+        )
+        conn.commit()
+        receipt = get_appointment_by_token(token_number, conn=conn)
+        return receipt, None
+    except sqlite3.IntegrityError:
         conn.rollback()
+        return None, "Booking conflict detected. Please select another open slot."
+    finally:
         conn.close()
-        return None, "Slot is already booked or invalid. Please pick another slot."
 
-    slot_info = cur.execute(
-        """
-        SELECT s.id AS slot_id, s.slot_time,
-               d.id AS doctor_id, d.name AS doctor_name, d.room_no,
-               dep.id AS department_id, dep.name AS department_name,
-               dep.token_prefix, dep.floor, dep.wing, dep.directions, dep.consultation_fee
-        FROM slots s
-        JOIN doctors d ON s.doctor_id = d.id
-        JOIN departments dep ON d.department_id = dep.id
-        WHERE s.id = ?
-        """,
-        (slot_id,),
-    ).fetchone()
 
-    dept_count = cur.execute(
-        "SELECT COUNT(*) AS count FROM appointments WHERE department_id = ?",
-        (slot_info["department_id"],),
-    ).fetchone()["count"]
-    token_number = f"{slot_info['token_prefix']}-{dept_count + 1:03d}"
-    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+def cancel_appointment(token_number):
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.cursor()
+        row = cur.execute(
+            "SELECT id, slot_id, status, token_number FROM appointments WHERE UPPER(token_number) = UPPER(?)",
+            (str(token_number or "").strip(),),
+        ).fetchone()
 
-    cur.execute(
-        """
-        INSERT INTO appointments
-        (token_number, patient_id, doctor_id, department_id, slot_id, slot_time, symptoms, status, booked_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'Confirmed', ?)
-        """,
-        (
-            token_number,
-            patient_id,
-            slot_info["doctor_id"],
-            slot_info["department_id"],
-            slot_id,
-            slot_info["slot_time"],
-            symptoms,
-            now,
-        ),
-    )
-    conn.commit()
+        if not row:
+            conn.rollback()
+            return False, f"Token '{token_number}' not found."
 
-    receipt = get_appointment_by_token(token_number, conn=conn)
-    conn.close()
-    return receipt, None
+        if row["status"] != "Confirmed":
+            conn.rollback()
+            return False, f"Token {row['token_number']} is already {row['status'].lower()}."
+
+        cur.execute("UPDATE appointments SET status = 'Cancelled' WHERE id = ?", (row["id"],))
+        cur.execute("UPDATE slots SET is_booked = 0 WHERE id = ?", (row["slot_id"],))
+        conn.commit()
+        return True, f"Token {row['token_number']} cancelled and slot released back to the open pool."
+    finally:
+        conn.close()
+
+
+def delete_appointment(token_number):
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.cursor()
+        row = cur.execute(
+            "SELECT id, slot_id, status, token_number FROM appointments WHERE UPPER(token_number) = UPPER(?)",
+            (str(token_number or "").strip(),),
+        ).fetchone()
+
+        if not row:
+            conn.rollback()
+            return False, f"Token '{token_number}' not found."
+
+        if row["status"] == "Confirmed":
+            cur.execute("UPDATE slots SET is_booked = 0 WHERE id = ?", (row["slot_id"],))
+
+        cur.execute("DELETE FROM appointments WHERE id = ?", (row["id"],))
+        conn.commit()
+        return True, f"Deleted booking record {row['token_number']}."
+    finally:
+        conn.close()
+
+
+def clear_cancelled_appointments():
+    conn = get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.cursor()
+        cur.execute("DELETE FROM appointments WHERE status = 'Cancelled'")
+        deleted = cur.rowcount
+        conn.commit()
+        return deleted
+    finally:
+        conn.close()
 
 
 def get_appointment_by_token(token_number, conn=None):
@@ -453,30 +633,45 @@ def get_appointment_by_token(token_number, conn=None):
         JOIN departments dep ON a.department_id = dep.id
         WHERE UPPER(a.token_number) = UPPER(?)
         """,
-        (token_number.strip(),),
+        (str(token_number or "").strip(),),
     ).fetchone()
     if own_conn:
         conn.close()
     return dict(row) if row else None
 
 
-def get_recent_appointments(limit=25):
+def get_recent_appointments(limit=25, include_pii=False):
     conn = get_connection()
-    rows = conn.execute(
-        """
-        SELECT a.id, a.token_number, a.slot_time, a.symptoms, a.status, a.booked_at,
-               p.patient_code, p.full_name AS patient_name, p.phone,
-               d.name AS doctor_name, d.room_no,
-               dep.name AS department_name, dep.floor, dep.wing
-        FROM appointments a
-        JOIN patients p ON a.patient_id = p.id
-        JOIN doctors d ON a.doctor_id = d.id
-        JOIN departments dep ON a.department_id = dep.id
-        ORDER BY a.id DESC
-        LIMIT ?
-        """,
-        (limit,),
-    ).fetchall()
+    if include_pii:
+        rows = conn.execute(
+            """
+            SELECT a.id, a.token_number, a.slot_time, a.symptoms, a.status, a.booked_at,
+                   p.patient_code, p.full_name AS patient_name, p.phone,
+                   d.name AS doctor_name, d.room_no,
+                   dep.name AS department_name, dep.floor, dep.wing
+            FROM appointments a
+            JOIN patients p ON a.patient_id = p.id
+            JOIN doctors d ON a.doctor_id = d.id
+            JOIN departments dep ON a.department_id = dep.id
+            ORDER BY a.id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """
+            SELECT a.id, a.token_number, a.slot_time, a.status, a.booked_at,
+                   d.name AS doctor_name, d.room_no,
+                   dep.name AS department_name, dep.floor, dep.wing
+            FROM appointments a
+            JOIN doctors d ON a.doctor_id = d.id
+            JOIN departments dep ON a.department_id = dep.id
+            ORDER BY a.id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
@@ -485,14 +680,30 @@ def get_queue_summary():
     conn = get_connection()
     rows = conn.execute(
         """
-        SELECT dep.id, dep.name AS department_name, dep.floor, dep.wing, dep.token_prefix,
-               COUNT(DISTINCT a.id) AS active_tokens,
-               SUM(CASE WHEN s.is_booked = 0 THEN 1 ELSE 0 END) AS open_slots
+        SELECT
+            dep.id,
+            dep.name AS department_name,
+            dep.floor,
+            dep.wing,
+            dep.token_prefix,
+            (
+                SELECT COUNT(*)
+                FROM appointments a
+                WHERE a.department_id = dep.id AND a.status = 'Confirmed'
+            ) AS active_tokens,
+            (
+                SELECT COUNT(*)
+                FROM slots s
+                JOIN doctors d ON s.doctor_id = d.id
+                WHERE d.department_id = dep.id AND s.is_booked = 0
+            ) AS open_slots,
+            (
+                SELECT COUNT(*)
+                FROM slots s
+                JOIN doctors d ON s.doctor_id = d.id
+                WHERE d.department_id = dep.id
+            ) AS total_slots
         FROM departments dep
-        LEFT JOIN doctors d ON d.department_id = dep.id
-        LEFT JOIN slots s ON s.doctor_id = d.id
-        LEFT JOIN appointments a ON a.department_id = dep.id AND a.status = 'Confirmed'
-        GROUP BY dep.id
         ORDER BY dep.id
         """
     ).fetchall()
@@ -501,7 +712,6 @@ def get_queue_summary():
     summary = []
     for r in rows:
         item = dict(r)
-        # Estimate ~6 mins wait per active token (0 for Emergency triage)
         item["est_wait_mins"] = (
             0 if item["department_name"] == "Emergency & Trauma" else item["active_tokens"] * 6
         )
@@ -512,13 +722,21 @@ def get_queue_summary():
 def save_feedback(user_query, predicted_intent, corrected_intent):
     conn = get_connection()
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    conn.execute(
-        """
-        INSERT INTO feedback (user_query, predicted_intent, corrected_intent, created_at)
-        VALUES (?, ?, ?, ?)
-        """,
-        (user_query, predicted_intent, corrected_intent, now),
-    )
+    cleaned = str(user_query or "").strip()
+    existing = conn.execute(
+        "SELECT id FROM feedback WHERE LOWER(user_query) = LOWER(?) AND corrected_intent = ?",
+        (cleaned, corrected_intent),
+    ).fetchone()
+    if existing:
+        conn.execute(
+            "UPDATE feedback SET predicted_intent = ?, created_at = ? WHERE id = ?",
+            (predicted_intent, now, existing["id"]),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO feedback (user_query, predicted_intent, corrected_intent, created_at) VALUES (?, ?, ?, ?)",
+            (cleaned, predicted_intent, corrected_intent, now),
+        )
     conn.commit()
     conn.close()
 
@@ -534,11 +752,7 @@ def log_interaction(user_query, predicted_intent, confidence, response_time_ms):
     conn = get_connection()
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     conn.execute(
-        """
-        INSERT INTO interaction_logs
-        (user_query, predicted_intent, confidence, response_time_ms, created_at)
-        VALUES (?, ?, ?, ?, ?)
-        """,
+        "INSERT INTO interaction_logs (user_query, predicted_intent, confidence, response_time_ms, created_at) VALUES (?, ?, ?, ?, ?)",
         (user_query, predicted_intent, confidence, response_time_ms, now),
     )
     conn.commit()
@@ -548,30 +762,20 @@ def log_interaction(user_query, predicted_intent, confidence, response_time_ms):
 def get_performance_metrics():
     conn = get_connection()
     total_patients = conn.execute("SELECT COUNT(*) FROM patients").fetchone()[0]
-    total_bookings = conn.execute("SELECT COUNT(*) FROM appointments").fetchone()[0]
+    active_bookings = conn.execute("SELECT COUNT(*) FROM appointments WHERE status = 'Confirmed'").fetchone()[0]
     open_slots = conn.execute("SELECT COUNT(*) FROM slots WHERE is_booked = 0").fetchone()[0]
     total_slots = conn.execute("SELECT COUNT(*) FROM slots").fetchone()[0]
     total_queries = conn.execute("SELECT COUNT(*) FROM interaction_logs").fetchone()[0]
-    avg_response_ms = conn.execute(
-        "SELECT COALESCE(AVG(response_time_ms), 0) FROM interaction_logs"
-    ).fetchone()[0]
+    avg_response_ms = conn.execute("SELECT COALESCE(AVG(response_time_ms), 0) FROM interaction_logs").fetchone()[0]
     feedback_count = conn.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]
     conn.close()
 
     return {
         "total_patients": total_patients,
-        "total_bookings": total_bookings,
+        "total_bookings": active_bookings,
         "open_slots": open_slots,
         "total_slots": total_slots,
         "total_queries": total_queries,
         "avg_response_ms": round(avg_response_ms, 2),
         "feedback_corrections": feedback_count,
     }
-
-
-if __name__ == "__main__":
-    init_db()
-    print("Database initialized successfully!")
-    print(f"Departments seeded: {len(get_all_departments())}")
-    print(f"Doctors seeded: {len(get_doctors())}")
-    print(f"Open slots available: {len(get_available_slots())}")

@@ -1,12 +1,26 @@
 const state = {
+  isStaff: false,
   departments: [],
   doctors: [],
   slots: [],
+  staffPatients: [],
   intentLabels: {},
+  selectedDeptFilter: "",
   selectedSlotId: null,
+  selectedFloor: "all",
+  selectedWayfindingDeptId: null,
   lastQuery: null,
   lastPredictedIntent: null,
   latestReceipt: null,
+  orbMode: "idle",
+};
+
+const WING_PATHS = {
+  "North Wing": { d: "M 430 228 L 430 124 L 430 86", x: 430, y: 86, emg: false, walk: "Elevator A • ~2 min" },
+  "West Wing": { d: "M 430 228 L 430 124 L 256 124", x: 256, y: 124, emg: false, walk: "Ramp / Elev B • ~1.5 min" },
+  "East Wing": { d: "M 430 228 L 430 124 L 604 124", x: 604, y: 124, emg: false, walk: "East Corridor • ~1 min" },
+  "South Wing": { d: "M 430 228 L 430 189 L 436 189", x: 478, y: 189, emg: false, walk: "Elevator B • ~2 min" },
+  "South Entrance": { d: "M 430 228 L 430 189 L 404 189", x: 382, y: 189, emg: true, walk: "Immediate • 20 sec" },
 };
 
 function escapeHtml(str) {
@@ -18,47 +32,438 @@ function escapeHtml(str) {
     .replaceAll("'", "&#039;");
 }
 
-function switchTab(tabName) {
-  document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.tab === tabName);
+function showToast(message, type = "ok") {
+  const container = document.getElementById("toastContainer");
+  const toast = document.createElement("div");
+  toast.className = `toast toast-${type}`;
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = "0";
+    toast.style.transform = "translateY(8px)";
+    toast.style.transition = "all 0.25s ease";
+    setTimeout(() => toast.remove(), 260);
+  }, 3400);
+}
+
+// Fluid Canvas Plasma AI Orb
+function startPlasmaOrb() {
+  const canvas = document.getElementById("orbCanvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width;
+  const h = canvas.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  let t = 0;
+
+  const palettes = {
+    idle: ["#14b8a6", "#38bdf8", "#818cf8"],
+    thinking: ["#818cf8", "#38bdf8", "#c084fc"],
+    listening: ["#ef4444", "#f97316", "#fb7185"],
+    emergency: ["#ef4444", "#dc2626", "#facc15"],
+  };
+
+  function render() {
+    const mode = state.orbMode || "idle";
+    const speed = mode === "thinking" ? 0.08 : mode === "listening" ? 0.095 : mode === "emergency" ? 0.11 : 0.032;
+    t += speed;
+    const cols = palettes[mode] || palettes.idle;
+
+    ctx.clearRect(0, 0, w, h);
+
+    const glow = ctx.createRadialGradient(cx, cy, 12, cx, cy, 62);
+    glow.addColorStop(0, cols[0] + "aa");
+    glow.addColorStop(0.55, cols[1] + "35");
+    glow.addColorStop(1, "transparent");
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    for (let layer = 0; layer < 3; layer++) {
+      ctx.beginPath();
+      const baseR = 28 - layer * 4;
+      const amp = mode === "listening" || mode === "emergency" ? 6.5 : mode === "thinking" ? 5 : 3.2;
+      for (let a = 0; a <= Math.PI * 2 + 0.08; a += 0.12) {
+        const wave =
+          Math.sin(a * (3 + layer) + t * (1.2 + layer * 0.4)) * amp +
+          Math.cos(a * 2 - t * 1.4) * (amp * 0.55);
+        const r = baseR + wave;
+        const x = cx + Math.cos(a) * r;
+        const y = cy + Math.sin(a) * r;
+        if (a === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(cx - 32, cy - 32, cx + 32, cy + 32);
+      grad.addColorStop(0, cols[layer % 3]);
+      grad.addColorStop(1, cols[(layer + 1) % 3]);
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = 0.58 + layer * 0.14;
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = 0.72;
+    const spec = ctx.createRadialGradient(cx - 10, cy - 11, 1, cx - 8, cy - 9, 16);
+    spec.addColorStop(0, "#ffffff");
+    spec.addColorStop(1, "transparent");
+    ctx.fillStyle = spec;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    requestAnimationFrame(render);
+  }
+  requestAnimationFrame(render);
+}
+
+function setupSpotlightCards() {
+  document.querySelectorAll(".spotlight-card").forEach((card) => {
+    card.addEventListener("mousemove", (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty("--sx", `${e.clientX - r.left}px`);
+      card.style.setProperty("--sy", `${e.clientY - r.top}px`);
+    });
   });
-  document.querySelectorAll(".tab-panel").forEach((panel) => {
-    panel.classList.toggle("active", panel.id === `tab-${tabName}`);
-  });
-  if (tabName === "dashboard") {
-    refreshDashboard();
+}
+
+function fireConfetti() {
+  const canvas = document.getElementById("fxCanvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  const colors = ["#14b8a6", "#38bdf8", "#818cf8", "#34d399", "#fbbf24", "#f472b6"];
+  const pieces = Array.from({ length: 80 }, () => ({
+    x: canvas.width * (0.35 + Math.random() * 0.3),
+    y: canvas.height * 0.42,
+    vx: (Math.random() - 0.5) * 14,
+    vy: -Math.random() * 13 - 4,
+    size: 5 + Math.random() * 5,
+    color: colors[Math.floor(Math.random() * colors.length)],
+    rot: Math.random() * 360,
+    vrot: (Math.random() - 0.5) * 12,
+    life: 1,
+  }));
+
+  function frame() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let alive = false;
+    for (const p of pieces) {
+      p.x += p.vx; p.y += p.vy; p.vy += 0.36; p.rot += p.vrot; p.life -= 0.015;
+      if (p.life > 0) {
+        alive = true;
+        ctx.save();
+        ctx.globalAlpha = Math.max(p.life, 0);
+        ctx.translate(p.x, p.y);
+        ctx.rotate((p.rot * Math.PI) / 180);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+        ctx.restore();
+      }
+    }
+    if (alive) requestAnimationFrame(frame);
+    else ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+  requestAnimationFrame(frame);
+}
+
+function buildMiniQrSvg(seedText) {
+  let hash = 2166136261;
+  for (let i = 0; i < seedText.length; i++) {
+    hash ^= seedText.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const size = 9;
+  const rects = [];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const corner = (x < 3 && y < 3) || (x > 5 && y < 3) || (x < 3 && y > 5);
+      const border = corner && (x === 0 || y === 0 || x === 2 || y === 2 || x === 6 || x === 8 || y === 6 || y === 8);
+      const bit = ((hash >> ((x + y * 3) % 24)) ^ (x * 7 + y * 13)) & 1;
+      if (border || (!corner && bit)) {
+        rects.push(`<rect x="${x * 6}" y="${y * 6}" width="5" height="5" rx="1" fill="currentColor"/>`);
+      }
+    }
+  }
+  return `<svg class="bp-qr" viewBox="0 0 54 54" aria-hidden="true">${rects.join("")}</svg>`;
+}
+
+async function apiJson(url, options = {}) {
+  try {
+    const res = await fetch(url, options);
+    const data = await res.json();
+    return { ok: res.ok, status: res.status, data };
+  } catch (err) {
+    showToast("Cannot reach local server. Check that python app.py is running.", "err");
+    return { ok: false, status: 0, data: { ok: false, error: "Network error" } };
   }
 }
 
-// ---------- Bootstrap Initial Hospital Data ----------
-async function bootstrap() {
-  const res = await fetch("/api/bootstrap");
-  const data = await res.json();
+function startLiveClock() {
+  const el = document.getElementById("liveClock");
+  const tick = () => { el.textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
+  tick();
+  setInterval(tick, 15000);
+}
 
+function initTheme() { applyTheme(localStorage.getItem("kioskThemeV5") || "dark"); }
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem("kioskThemeV5", theme);
+  document.getElementById("themeLabel").textContent = theme === "dark" ? "Daylight" : "Midnight";
+}
+
+function setOrbState(mode, subtitleText) {
+  state.orbMode = mode;
+  const orb = document.getElementById("aiOrbWrap");
+  if (orb) orb.setAttribute("data-state", mode);
+  if (subtitleText) document.getElementById("orbSubtitle").textContent = subtitleText;
+}
+
+function switchTab(tabName) {
+  document.querySelectorAll(".nav-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.tab === tabName));
+  document.querySelectorAll(".tab-panel").forEach((panel) => panel.classList.toggle("active", panel.id === `tab-${tabName}`));
+  if (tabName === "dashboard") refreshDashboard();
+}
+
+// Command Palette (Cmd+K)
+function openCmdPalette() {
+  document.getElementById("cmdModal").classList.remove("hidden");
+  const input = document.getElementById("cmdSearchInput");
+  input.value = "";
+  renderCmdResults("");
+  setTimeout(() => input.focus(), 30);
+}
+function closeCmdPalette() { document.getElementById("cmdModal").classList.add("hidden"); }
+
+function renderCmdResults(query) {
+  const q = query.toLowerCase().trim();
+  const items = [
+    { group: "Modules", title: "AI Concierge & Voice Bot", sub: "Symptom routing & 5-stage trace", action: () => switchTab("chat") },
+    { group: "Modules", title: "Fast Patient Check-In", sub: "Issue 3D metallic patient pass", action: () => switchTab("register") },
+    { group: "Modules", title: "Smart Conflict-Free Booking", sub: "Lock live doctor time slot", action: () => switchTab("booking") },
+    { group: "Modules", title: "Interactive Floor Blueprint", sub: "Trace animated routes from Reception", action: () => switchTab("wayfinding") },
+    { group: "Modules", title: "Live Queue & PEAS Command Center", sub: "Wait times, capacity & feedback log", action: () => switchTab("dashboard") },
+    { group: "Actions", title: state.isStaff ? "Lock Kiosk (Public Mode)" : "Unlock Reception Staff Mode (PIN)", sub: "Toggle role-based access", action: () => (state.isStaff ? handleStaffLogout() : openStaffModal()) },
+    { group: "Actions", title: "Switch Midnight / Daylight Theme", sub: "Toggle workspace theme", action: () => applyTheme((document.documentElement.getAttribute("data-theme") || "dark") === "dark" ? "light" : "dark") },
+  ];
+
+  state.departments.forEach((d) => {
+    items.push({
+      group: "Departments",
+      title: `Locate ${d.name}`,
+      sub: `${d.floor}, ${d.wing} • ${d.room_range}`,
+      action: () => { focusDepartmentOnMap(d.id); switchTab("wayfinding"); },
+    });
+  });
+
+  state.doctors.forEach((doc) => {
+    items.push({
+      group: "Doctors",
+      title: doc.name,
+      sub: `${doc.department_name} • Room ${doc.room_no}`,
+      action: () => {
+        state.selectedDeptFilter = String(doc.department_id);
+        renderDeptFilterPills();
+        renderSlots();
+        switchTab("booking");
+      },
+    });
+  });
+
+  const filtered = items.filter((it) => !q || it.title.toLowerCase().includes(q) || it.sub.toLowerCase().includes(q) || it.group.toLowerCase().includes(q)).slice(0, 9);
+  const list = document.getElementById("cmdResultsList");
+  if (!filtered.length) {
+    list.innerHTML = `<div class="cmd-empty">No matching command, department, or doctor.</div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map((it, idx) => `
+    <button type="button" class="cmd-item" data-idx="${idx}">
+      <div><strong>${escapeHtml(it.title)}</strong><span>${escapeHtml(it.sub)}</span></div>
+      <span class="cmd-badge">${escapeHtml(it.group)}</span>
+    </button>
+  `).join("");
+
+  list.querySelectorAll(".cmd-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      closeCmdPalette();
+      filtered[Number(btn.dataset.idx)].action();
+    });
+  });
+}
+
+function applyStaffModeUI(isStaff) {
+  state.isStaff = Boolean(isStaff);
+  const badge = document.getElementById("modeBadge");
+  const staffBtn = document.getElementById("staffModeBtn");
+  const staffLabel = document.getElementById("staffBtnLabel");
+  const publicPanel = document.getElementById("publicPrivacyPanel");
+  const staffPanel = document.getElementById("staffDirectoryPanel");
+  const apptsTitle = document.getElementById("apptsTableTitle");
+  const apptsSub = document.getElementById("apptsTableSubtitle");
+
+  if (state.isStaff) {
+    badge.classList.add("staff-mode-chip");
+    badge.innerHTML = `<span class="pulse-dot"></span>Staff Admin Mode`;
+    staffBtn.classList.add("staff-active");
+    staffLabel.textContent = "Lock Kiosk";
+    publicPanel.classList.add("hidden");
+    staffPanel.classList.remove("hidden");
+    apptsTitle.textContent = "Staff Queue Control (Full Records)";
+    apptsSub.textContent = "Authenticated desk — print slips, cancel active tokens, or delete cancelled rows.";
+  } else {
+    badge.classList.remove("staff-mode-chip");
+    badge.innerHTML = `<span class="pulse-dot"></span>Public Privacy Mode`;
+    staffBtn.classList.remove("staff-active");
+    staffLabel.textContent = "Staff Mode";
+    publicPanel.classList.remove("hidden");
+    staffPanel.classList.add("hidden");
+    apptsTitle.textContent = "Lobby Token Board (Anonymized)";
+    apptsSub.textContent = "Patient names, IDs, and admin controls are hidden in Public Mode.";
+    document.getElementById("clearCancelledBtn").classList.add("hidden");
+  }
+}
+
+function resetChatWindow() {
+  document.getElementById("chatMessages").innerHTML = `
+    <div class="msg bot">
+      <div class="msg-avatar" aria-hidden="true">AI</div>
+      <div class="msg-bubble">
+        <div class="msg-meta">Hospital Reception Assistant AI &bull; Ready</div>
+        <div class="msg-body">Welcome! Describe your symptoms, ask for a specialist or wing directions, check a token like <strong>GEN-001</strong>, or tap <strong>Mic</strong> to speak once and auto-send.</div>
+      </div>
+    </div>
+  `;
+  setOrbState("idle", "Speak or type symptoms, locate any wing, verify a doctor, or check a queue token.");
+}
+
+function syncHoloPassPreview(issuedPatient = null) {
+  const card = document.getElementById("liveHoloCard");
+  if (issuedPatient) {
+    card.classList.add("is-issued");
+    document.getElementById("holoStatusKicker").textContent = "OFFICIAL DIGITAL PASS";
+    document.getElementById("holoCode").textContent = issuedPatient.patient_code;
+    document.getElementById("holoBlood").textContent = issuedPatient.blood_group;
+    document.getElementById("holoName").textContent = issuedPatient.full_name;
+    document.getElementById("holoAgeSex").textContent = `${issuedPatient.age} yrs / ${issuedPatient.gender}`;
+    document.getElementById("holoPhone").textContent = issuedPatient.phone;
+    document.getElementById("holoEmergency").textContent = issuedPatient.emergency_contact;
+    document.getElementById("holoVerifiedTag").textContent = "VERIFIED";
+    document.getElementById("issuedPassActions").classList.remove("hidden");
+    document.getElementById("intakeProgressPill").textContent = "ISSUED";
+    return;
+  }
+
+  card.classList.remove("is-issued");
+  const name = document.getElementById("regName").value.trim();
+  const age = document.getElementById("regAge").value.trim();
+  const gender = document.getElementById("regGender").value.trim();
+  const phone = document.getElementById("regPhone").value.trim();
+  const emg = document.getElementById("regEmergency").value.trim();
+  const blood = document.getElementById("regBlood").value.trim();
+
+  let filled = 0;
+  if (name.length >= 2) filled++;
+  if (age !== "" && Number(age) >= 0 && Number(age) <= 120) filled++;
+  if (gender) filled++;
+  if (phone.length === 10) filled++;
+  if (emg.length === 10) filled++;
+  if (blood) filled++;
+  document.getElementById("intakeProgressPill").textContent = `${Math.round((filled / 6) * 100)}% Ready`;
+
+  document.getElementById("holoStatusKicker").textContent = "LIVE PASS PREVIEW";
+  document.getElementById("holoCode").textContent = "PAT-NEW";
+  document.getElementById("holoBlood").textContent = blood || "--";
+  document.getElementById("holoName").textContent = name || "Your Name Here";
+  document.getElementById("holoAgeSex").textContent = `${age || "--"} / ${gender || "--"}`;
+  document.getElementById("holoPhone").textContent = phone ? phone.padEnd(10, "•") : "••••••••••";
+  document.getElementById("holoEmergency").textContent = emg ? emg.padEnd(10, "•") : "••••••••••";
+  document.getElementById("holoVerifiedTag").textContent = "DRAFT";
+  document.getElementById("issuedPassActions").classList.add("hidden");
+}
+
+function setupHolo3DTilt() {
+  const card = document.getElementById("liveHoloCard");
+  if (!card) return;
+  card.addEventListener("mousemove", (e) => {
+    const rect = card.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width - 0.5;
+    const y = (e.clientY - rect.top) / rect.height - 0.5;
+    card.style.transform = `perspective(900px) rotateY(${x * 15}deg) rotateX(${-y * 12}deg) scale(1.015)`;
+    card.style.setProperty("--mx", `${(x + 0.5) * 100}%`);
+    card.style.setProperty("--my", `${(y + 0.5) * 100}%`);
+  });
+  card.addEventListener("mouseleave", () => {
+    card.style.transform = "perspective(900px) rotateY(0deg) rotateX(0deg) scale(1)";
+  });
+}
+
+function resetIntakeControls() {
+  document.getElementById("registerForm").reset();
+  document.getElementById("regGender").value = "";
+  document.getElementById("regBlood").value = "";
+  document.querySelectorAll("#genderSeg .seg-btn").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll("#bloodGrid .blood-chip").forEach((b) => b.classList.remove("active"));
+  document.getElementById("regConsent").checked = true;
+  updateDigitCounter("regPhone", "phoneCount");
+  updateDigitCounter("regEmergency", "emgCount");
+}
+
+function clearPatientScreen() {
+  resetIntakeControls();
+  syncHoloPassPreview(null);
+  document.getElementById("regAlert").textContent = "";
+  document.getElementById("bookPatientInput").value = "";
+  document.getElementById("bookSymptoms").value = "";
+  document.getElementById("patientVerifyStatus").textContent = "";
+  document.getElementById("bookAlert").textContent = "";
+  document.getElementById("receiptCard").classList.add("hidden");
+  document.getElementById("receiptEmpty").classList.remove("hidden");
+  document.getElementById("printSlipBtn").classList.add("hidden");
+  state.latestReceipt = null;
+  state.selectedSlotId = null;
+  renderSlots();
+  document.getElementById("tokenLookupInput").value = "";
+  document.getElementById("tokenLookupResult").innerHTML = "";
+  document.getElementById("selfEraseForm").reset();
+  document.getElementById("eraseAlert").textContent = "";
+  resetChatWindow();
+  showToast("Kiosk screen wiped clean for next visitor.", "ok");
+}
+
+async function bootstrap() {
+  const { ok, data } = await apiJson("/api/bootstrap");
+  if (!ok) return;
   state.departments = data.departments;
   state.doctors = data.doctors;
   state.slots = data.slots;
   state.intentLabels = data.intent_labels;
+  state.staffPatients = data.recent_patients || [];
 
+  applyStaffModeUI(data.is_staff);
   populateFeedbackSelect();
-  populateDepartmentFilter();
+  renderDeptFilterPills();
   renderSlots();
-  renderWayfinding(state.departments);
-  renderRecentPatients(data.recent_patients);
+  renderWayfinding();
+  renderRecentPatients(state.staffPatients);
   renderDashboardData(data);
   updateModelStats(data.model_stats);
 }
 
 function updateModelStats(stats) {
   if (!stats) return;
-  const el = document.getElementById("modelStatsBadge");
-  el.textContent = `Trained: ${stats.training_samples} samples (${stats.feedback_samples} corrections)`;
+  const word = stats.feedback_samples === 1 ? "correction" : "corrections";
+  document.getElementById("modelStatsBadge").textContent = `${stats.training_samples} samples • ${stats.feedback_samples} ${word}`;
 }
 
 function updateMetrics(metrics) {
   if (!metrics) return;
   document.getElementById("topOpenSlots").textContent = metrics.open_slots;
+  document.getElementById("topActiveTokens").textContent = metrics.total_bookings;
   document.getElementById("topAvgMs").textContent = `${metrics.avg_response_ms} ms`;
+  document.getElementById("queueTabBadge").textContent = metrics.total_bookings;
 
   document.getElementById("dashPatients").textContent = metrics.total_patients;
   document.getElementById("dashBookings").textContent = metrics.total_bookings;
@@ -68,36 +473,96 @@ function updateMetrics(metrics) {
   document.getElementById("dashFeedback").textContent = metrics.feedback_corrections;
 }
 
-// ---------- TAB 1: Chat, Voice Sensor & 5-Stage Cycle ----------
+function openStaffModal() {
+  document.getElementById("staffPinInput").value = "";
+  document.getElementById("staffLoginAlert").textContent = "";
+  document.getElementById("staffModal").classList.remove("hidden");
+  setTimeout(() => document.getElementById("staffPinInput").focus(), 40);
+}
+function closeStaffModal() { document.getElementById("staffModal").classList.add("hidden"); }
+
+async function handleStaffLogin(e) {
+  e.preventDefault();
+  const pin = document.getElementById("staffPinInput").value.trim();
+  const alertEl = document.getElementById("staffLoginAlert");
+  alertEl.textContent = "";
+  const { ok, data } = await apiJson("/api/staff/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pin }),
+  });
+  if (!ok || !data.ok) {
+    alertEl.className = "inline-alert err";
+    alertEl.textContent = data.error || "Invalid PIN.";
+    return;
+  }
+  closeStaffModal();
+  applyStaffModeUI(true);
+  state.staffPatients = data.recent_patients || [];
+  renderRecentPatients(state.staffPatients);
+  renderDashboardData(data);
+  showToast(data.message, "ok");
+}
+
+async function handleStaffLogout() {
+  const { ok, data } = await apiJson("/api/staff/logout", { method: "POST" });
+  if (!ok) return;
+  applyStaffModeUI(false);
+  state.staffPatients = [];
+  renderRecentPatients([]);
+  renderDashboardData(data);
+  clearPatientScreen();
+  showToast(data.message, "ok");
+}
+
 function appendChatMessage(sender, text, meta = "", options = {}) {
   const box = document.getElementById("chatMessages");
   const msg = document.createElement("div");
   msg.className = `msg ${sender}` + (options.emergency ? " emergency" : "");
 
-  let actionButtons = "";
-  if (options.suggestedTab) {
-    const labelMap = {
-      booking: "Open Smart Booking",
-      wayfinding: "Open Auto Wayfinding",
-      register: "Open Fast Registration",
-      dashboard: "Open Live Queue Board",
-    };
-    const btnLabel = labelMap[options.suggestedTab] || "Open Module";
-    actionButtons = `
-      <div class="msg-actions">
-        <button type="button" class="btn btn-outline btn-sm jump-tab-btn"
-                data-tab="${escapeHtml(options.suggestedTab)}"
-                data-dept="${options.departmentId || ""}">
-          ${escapeHtml(btnLabel)} &rarr;
-        </button>
+  const avatarHtml = sender === "bot" ? `<div class="msg-avatar" aria-hidden="true">AI</div>` : "";
+  let richCardHtml = "";
+  if (sender === "bot" && options.department) {
+    const d = options.department;
+    const nextSlot = options.slots && options.slots.length ? options.slots[0] : null;
+    richCardHtml = `
+      <div class="chat-rich-card ${options.emergency ? "rich-emg" : ""}">
+        <div class="rich-top">
+          <strong>${escapeHtml(d.name)}</strong>
+          <span class="rich-loc">${escapeHtml(d.floor)} &bull; ${escapeHtml(d.wing)}</span>
+        </div>
+        <div class="rich-meta">
+          <span>${escapeHtml(d.room_range)}</span>
+          <span>${d.consultation_fee === 0 ? "Free Emergency Triage" : "Fee: ₹" + d.consultation_fee}</span>
+          ${nextSlot ? `<span>Next: <strong>${escapeHtml(nextSlot.slot_time)}</strong> (${escapeHtml(nextSlot.doctor_name)})</span>` : ""}
+        </div>
       </div>
     `;
   }
 
+  const buttons = [];
+  if (options.suggestedTab) {
+    const labelMap = { booking: "Book Slot Now", wayfinding: "Trace on Floor Map", register: "Open Fast Check-In", dashboard: "Open Live Queue" };
+    buttons.push(`
+      <button type="button" class="btn btn-primary btn-sm jump-tab-btn"
+              data-tab="${escapeHtml(options.suggestedTab)}"
+              data-dept="${options.department ? options.department.id : ""}">
+        ${escapeHtml(labelMap[options.suggestedTab] || "Open Module")} &rarr;
+      </button>
+    `);
+  }
+  if (options.department && options.suggestedTab !== "wayfinding") {
+    buttons.push(`<button type="button" class="btn btn-outline btn-sm jump-map-btn" data-dept="${options.department.id}">Trace Floor Route</button>`);
+  }
+
   msg.innerHTML = `
-    <div class="msg-meta">${escapeHtml(meta)}</div>
-    <div class="msg-body">${escapeHtml(text)}</div>
-    ${actionButtons}
+    ${avatarHtml}
+    <div class="msg-bubble">
+      <div class="msg-meta">${escapeHtml(meta)}</div>
+      <div class="msg-body">${escapeHtml(text)}</div>
+      ${richCardHtml}
+      ${buttons.length ? `<div class="msg-actions">${buttons.join("")}</div>` : ""}
+    </div>
   `;
 
   box.appendChild(msg);
@@ -109,43 +574,74 @@ function appendChatMessage(sender, text, meta = "", options = {}) {
       const targetTab = jumpBtn.dataset.tab;
       const deptId = jumpBtn.dataset.dept;
       if (targetTab === "booking" && deptId) {
-        document.getElementById("bookDeptSelect").value = deptId;
+        state.selectedDeptFilter = String(deptId);
+        renderDeptFilterPills();
         renderSlots();
+      } else if (targetTab === "wayfinding" && deptId) {
+        focusDepartmentOnMap(Number(deptId));
       }
       switchTab(targetTab);
     });
   }
+
+  const mapBtn = msg.querySelector(".jump-map-btn");
+  if (mapBtn) {
+    mapBtn.addEventListener("click", () => {
+      focusDepartmentOnMap(Number(mapBtn.dataset.dept));
+      switchTab("wayfinding");
+    });
+  }
 }
+
+function showTypingBubble() {
+  const box = document.getElementById("chatMessages");
+  const el = document.createElement("div");
+  el.className = "msg bot";
+  el.id = "typingIndicatorMsg";
+  el.innerHTML = `<div class="msg-avatar" aria-hidden="true">AI</div><div class="msg-bubble"><div class="typing-dots"><span></span><span></span><span></span></div></div>`;
+  box.appendChild(el);
+  box.scrollTop = box.scrollHeight;
+}
+function removeTypingBubble() { const el = document.getElementById("typingIndicatorMsg"); if (el) el.remove(); }
 
 function speakIfEnabled(text) {
   const toggle = document.getElementById("ttsToggle");
   if (!toggle.checked || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.rate = 1.02;
+  utterance.rate = 1.03;
   window.speechSynthesis.speak(utterance);
 }
 
-function renderCycle(cycleList) {
+function renderCycle(cycleList, latencyMs, intentLabel, confidence) {
   const container = document.getElementById("cycleStages");
+  const badge = document.getElementById("cycleLatencyBadge");
   if (!cycleList || !cycleList.length) return;
-  container.innerHTML = cycleList
-    .map(
-      (item) => `
-      <div class="cycle-item">
-        <strong>${escapeHtml(item.stage)}</strong>
-        <span>${escapeHtml(item.detail)}</span>
+  badge.textContent = `${latencyMs} ms`;
+  const pct = Math.round((confidence || 0) * 100);
+  document.getElementById("confidenceMeterWrap").classList.remove("hidden");
+  document.getElementById("confIntentText").textContent = intentLabel || "Intent";
+  document.getElementById("confPctText").textContent = `${pct}%`;
+  document.getElementById("confFill").style.width = `${Math.max(pct, 6)}%`;
+
+  container.innerHTML = cycleList.map((item, idx) => {
+    const num = String(idx + 1).padStart(2, "0");
+    const title = item.stage.replace(/^\d+\s*/, "");
+    return `
+      <div class="pipe-node" style="animation-delay:${idx * 75}ms">
+        <div class="pipe-rail">
+          <span class="pipe-badge">${num}</span>
+          ${idx < cycleList.length - 1 ? `<span class="pipe-line"></span>` : ""}
+        </div>
+        <div class="pipe-content"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(item.detail)}</span></div>
       </div>
-    `
-    )
-    .join("");
+    `;
+  }).join("");
 }
 
 function populateFeedbackSelect() {
-  const select = document.getElementById("fbCorrectSelect");
-  select.innerHTML = Object.entries(state.intentLabels)
-    .map(([key, label]) => `<option value="${escapeHtml(key)}">${escapeHtml(label)} (${escapeHtml(key)})</option>`)
-    .join("");
+  document.getElementById("fbCorrectSelect").innerHTML = Object.entries(state.intentLabels)
+    .map(([key, label]) => `<option value="${escapeHtml(key)}">${escapeHtml(label)}</option>`).join("");
 }
 
 function updateFeedbackBox(query, intent, intentLabel) {
@@ -153,8 +649,9 @@ function updateFeedbackBox(query, intent, intentLabel) {
   state.lastPredictedIntent = intent;
   document.getElementById("feedbackEmpty").classList.add("hidden");
   document.getElementById("feedbackFormWrap").classList.remove("hidden");
+  document.getElementById("fbEditorWrap").classList.add("hidden");
   document.getElementById("fbQueryText").textContent = query;
-  document.getElementById("fbPredictedText").textContent = `${intentLabel} (${intent})`;
+  document.getElementById("fbPredictedText").textContent = intentLabel;
   document.getElementById("fbCorrectSelect").value = intent;
   const statusEl = document.getElementById("fbStatus");
   statusEl.textContent = "";
@@ -164,108 +661,187 @@ function updateFeedbackBox(query, intent, intentLabel) {
 async function sendChatQuery(query, sensorType = "text") {
   const trimmed = query.trim();
   if (!trimmed) return;
+  appendChatMessage("user", trimmed, `Patient • ${sensorType}`);
+  showTypingBubble();
+  setOrbState("thinking", "Analyzing intent & checking live hospital database...");
 
-  appendChatMessage("user", trimmed, `Patient (${sensorType})`);
-
-  const res = await fetch("/api/chat", {
+  const { ok, data } = await apiJson("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query: trimmed, sensor_type: sensorType }),
   });
-  const data = await res.json();
 
-  const meta = `Reception AI • ${data.intent_label} (${Math.round(data.confidence * 100)}%) • ${data.response_time_ms} ms`;
+  removeTypingBubble();
+  if (!ok) {
+    setOrbState("idle", "Ready for your next request.");
+    showToast(data.error || "Could not process query.", "err");
+    return;
+  }
+
+  const isEmergency = data.intent === "emergency";
+  setOrbState(
+    isEmergency ? "emergency" : "idle",
+    isEmergency ? "EMERGENCY PROTOCOL ACTIVE — Directing immediately to Trauma Bay!" : `Routed to ${data.intent_label} in ${data.response_time_ms} ms.`
+  );
+
+  const confPct = Math.round((data.confidence || 0) * 100);
+  const meta = `Reception AI • ${data.intent_label} (${confPct}%) • ${data.response_time_ms} ms`;
   appendChatMessage("bot", data.reply, meta, {
-    emergency: data.intent === "emergency",
+    emergency: isEmergency,
     suggestedTab: data.suggested_tab,
-    departmentId: data.department ? data.department.id : null,
+    department: data.department,
+    slots: data.slots,
   });
 
-  renderCycle(data.cycle);
+  renderCycle(data.cycle, data.response_time_ms, data.intent_label, data.confidence);
   updateFeedbackBox(data.query, data.intent, data.intent_label);
   updateMetrics(data.metrics);
+  updateModelStats(data.model_stats);
   speakIfEnabled(data.reply);
 }
 
 function setupVoiceSensor() {
   const voiceBtn = document.getElementById("voiceBtn");
   const voiceStatus = document.getElementById("voiceStatus");
+  const waveBar = document.getElementById("voiceWaveBar");
+  const livePreview = document.getElementById("voiceLivePreview");
+  const doneBtn = document.getElementById("voiceDoneBtn");
+  const chatInput = document.getElementById("chatInput");
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
   if (!SpeechRecognition) {
     voiceBtn.title = "Voice input requires Chrome, Edge, or Safari";
-    voiceBtn.addEventListener("click", () => {
-      voiceStatus.textContent = "Browser speech recognition is unavailable here. Try Chrome or Safari.";
-    });
+    voiceBtn.addEventListener("click", () => { voiceStatus.textContent = "Speech recognition unavailable in this browser. Try Chrome or Safari."; });
     return;
   }
 
-  const recognition = new SpeechRecognition();
-  recognition.lang = "en-IN";
-  recognition.interimResults = false;
-  recognition.maxAlternatives = 1;
-
+  let recognition = null;
   let listening = false;
+  let capturedText = "";
+  let hasSubmitted = false;
+  let silenceTimer = null;
+
+  function finishAndSubmitVoice() {
+    clearTimeout(silenceTimer);
+    if (hasSubmitted) return;
+    const finalQuery = capturedText.trim();
+    hasSubmitted = true;
+    listening = false;
+    waveBar.classList.add("hidden");
+    voiceBtn.classList.remove("listening");
+    voiceBtn.querySelector("span").textContent = "Mic";
+    if (finalQuery) {
+      chatInput.value = "";
+      voiceStatus.textContent = "";
+      sendChatQuery(finalQuery, "voice");
+    } else {
+      setOrbState("idle", "No speech captured. Tap Mic or type your query.");
+      voiceStatus.textContent = "No speech detected. Tap Mic and speak clearly.";
+    }
+  }
+
+  function stopRecognitionCleanly() {
+    clearTimeout(silenceTimer);
+    if (recognition && listening) { try { recognition.stop(); } catch (_) {} }
+  }
+
+  doneBtn.addEventListener("click", () => { stopRecognitionCleanly(); finishAndSubmitVoice(); });
 
   voiceBtn.addEventListener("click", () => {
-    if (listening) {
-      recognition.stop();
-      return;
-    }
+    if (listening) { stopRecognitionCleanly(); finishAndSubmitVoice(); return; }
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+
+    recognition = new SpeechRecognition();
+    recognition.lang = "en-IN";
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    capturedText = "";
+    hasSubmitted = false;
+
+    recognition.onstart = () => {
+      listening = true;
+      voiceBtn.classList.add("listening");
+      voiceBtn.querySelector("span").textContent = "Stop";
+      waveBar.classList.remove("hidden");
+      livePreview.textContent = "Listening... speak clearly";
+      voiceStatus.textContent = "";
+      setOrbState("listening", "Voice sensor active — listening to patient speech...");
+    };
+
+    recognition.onresult = (event) => {
+      let fullText = "";
+      for (let i = 0; i < event.results.length; i++) fullText += event.results[i][0].transcript;
+      capturedText = fullText.trim();
+      if (capturedText) {
+        livePreview.textContent = `"${capturedText}"`;
+        chatInput.value = capturedText;
+      }
+      clearTimeout(silenceTimer);
+      silenceTimer = setTimeout(() => stopRecognitionCleanly(), 1300);
+    };
+
+    recognition.onerror = (event) => {
+      clearTimeout(silenceTimer);
+      listening = false;
+      waveBar.classList.add("hidden");
+      voiceBtn.classList.remove("listening");
+      voiceBtn.querySelector("span").textContent = "Mic";
+      setOrbState("idle", "Ready for your next request.");
+      if (event.error !== "aborted") voiceStatus.textContent = `Mic issue (${event.error}). You can type below anytime.`;
+      hasSubmitted = true;
+    };
+
+    recognition.onend = () => finishAndSubmitVoice();
     recognition.start();
   });
-
-  recognition.onstart = () => {
-    listening = true;
-    voiceBtn.classList.add("listening");
-    voiceBtn.textContent = "Stop";
-    voiceStatus.textContent = "Listening... speak your hospital query now.";
-  };
-
-  recognition.onresult = (event) => {
-    const transcript = event.results[0][0].transcript;
-    voiceStatus.textContent = `Captured voice: "${transcript}"`;
-    sendChatQuery(transcript, "voice");
-  };
-
-  recognition.onerror = (event) => {
-    voiceStatus.textContent = `Microphone error: ${event.error}. You can type your query below.`;
-  };
-
-  recognition.onend = () => {
-    listening = false;
-    voiceBtn.classList.remove("listening");
-    voiceBtn.textContent = "Mic";
-  };
 }
 
-// ---------- TAB 2: Fast Registration ----------
+function updateDigitCounter(inputId, counterId) {
+  const el = document.getElementById(inputId);
+  const digits = el.value.replace(/\D/g, "").slice(0, 10);
+  el.value = digits;
+  const counter = document.getElementById(counterId);
+  counter.textContent = `${digits.length}/10`;
+  counter.classList.toggle("valid", digits.length === 10);
+}
+
 function renderRecentPatients(patients) {
   const tbody = document.getElementById("recentPatientsBody");
-  if (!patients || !patients.length) {
-    tbody.innerHTML = `<tr><td colspan="5" class="muted center">No patients registered yet.</td></tr>`;
+  const filterVal = (document.getElementById("staffPatientSearch")?.value || "").toLowerCase().trim();
+  const filtered = (patients || []).filter((p) => !filterVal || p.full_name.toLowerCase().includes(filterVal) || p.patient_code.toLowerCase().includes(filterVal) || p.phone.includes(filterVal));
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted center">No matching patients found.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = patients
-    .map(
-      (p) => `
-      <tr>
-        <td><span class="clickable-code" data-code="${escapeHtml(p.patient_code)}">${escapeHtml(p.patient_code)}</span></td>
-        <td>${escapeHtml(p.full_name)}</td>
-        <td>${escapeHtml(p.age)} / ${escapeHtml(p.gender)}</td>
-        <td>${escapeHtml(p.phone)}</td>
-        <td>${escapeHtml(p.blood_group)}</td>
-      </tr>
-    `
-    )
-    .join("");
+  tbody.innerHTML = filtered.map((p) => `
+    <tr>
+      <td><span class="clickable-code mono" data-code="${escapeHtml(p.patient_code)}">${escapeHtml(p.patient_code)}</span></td>
+      <td><strong>${escapeHtml(p.full_name)}</strong></td>
+      <td>${escapeHtml(p.age)} / ${escapeHtml(p.gender)}</td>
+      <td class="mono">${escapeHtml(p.phone)}</td>
+      <td><span class="tag">${escapeHtml(p.blood_group)}</span></td>
+      <td><button type="button" class="btn btn-danger-ghost btn-sm delete-patient-btn" data-code="${escapeHtml(p.patient_code)}" data-name="${escapeHtml(p.full_name)}">Delete</button></td>
+    </tr>
+  `).join("");
 
   tbody.querySelectorAll(".clickable-code").forEach((el) => {
-    el.addEventListener("click", () => {
-      document.getElementById("bookPatientInput").value = el.dataset.code;
-      verifyBookingPatient();
-      switchTab("booking");
+    el.addEventListener("click", () => { document.getElementById("bookPatientInput").value = el.dataset.code; verifyBookingPatient(); switchTab("booking"); });
+  });
+
+  tbody.querySelectorAll(".delete-patient-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!window.confirm(`Permanently erase ${btn.dataset.name} (${btn.dataset.code}) and release any booked doctor slots?`)) return;
+      const { ok, data } = await apiJson(`/api/patients/${encodeURIComponent(btn.dataset.code)}`, { method: "DELETE" });
+      if (!ok || !data.ok) { showToast(data.error || "Could not delete patient.", "err"); return; }
+      state.staffPatients = data.recent_patients || [];
+      state.slots = data.slots || state.slots;
+      renderRecentPatients(state.staffPatients);
+      renderDeptFilterPills();
+      renderSlots();
+      renderDashboardData(data);
+      showToast(data.message, "ok");
     });
   });
 }
@@ -275,6 +851,8 @@ async function handleRegistrationSubmit(e) {
   const alertEl = document.getElementById("regAlert");
   alertEl.textContent = "";
   alertEl.className = "inline-alert";
+  const consentChecked = document.getElementById("regConsent").checked;
+  if (!consentChecked) { alertEl.textContent = "Please check the privacy consent box before registering."; alertEl.classList.add("err"); return; }
 
   const payload = {
     full_name: document.getElementById("regName").value,
@@ -283,96 +861,131 @@ async function handleRegistrationSubmit(e) {
     phone: document.getElementById("regPhone").value,
     blood_group: document.getElementById("regBlood").value,
     emergency_contact: document.getElementById("regEmergency").value,
+    consent: consentChecked,
   };
 
-  const res = await fetch("/api/patients", {
+  const { ok, data } = await apiJson("/api/patients", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const data = await res.json();
 
-  if (!res.ok || !data.ok) {
+  if (!ok || !data.ok) {
     alertEl.textContent = data.error || "Registration failed.";
     alertEl.classList.add("err");
+    showToast(data.error || "Please check registration fields.", "err");
     return;
   }
 
   alertEl.textContent = data.message;
   alertEl.classList.add("ok");
+  showToast(data.message, "ok");
+  fireConfetti();
 
   const p = data.patient;
-  document.getElementById("issuedCode").textContent = p.patient_code;
-  document.getElementById("issuedDetails").innerHTML = `
-    <strong>${escapeHtml(p.full_name)}</strong> (${escapeHtml(p.age)} yrs, ${escapeHtml(p.gender)})<br/>
-    Phone: ${escapeHtml(p.phone)} &bull; Blood Group: ${escapeHtml(p.blood_group)}
-  `;
-  document.getElementById("patientIdCard").classList.remove("hidden");
-
-  // Auto-fill booking tab input for seamless flow
+  syncHoloPassPreview(p);
   document.getElementById("bookPatientInput").value = p.patient_code;
-  document.getElementById("patientVerifyStatus").textContent = `Verified: ${p.full_name} (${p.patient_code})`;
+  const verifyEl = document.getElementById("patientVerifyStatus");
+  verifyEl.textContent = `Verified: ${p.patient_code} (Ready to book)`;
+  verifyEl.className = "verify-line ok small";
 
-  renderRecentPatients(data.recent_patients);
+  if (state.isStaff) { state.staffPatients = data.recent_patients || []; renderRecentPatients(state.staffPatients); }
   updateMetrics(data.metrics);
+  resetIntakeControls();
+}
+
+async function handleSelfEraseSubmit(e) {
+  e.preventDefault();
+  const alertEl = document.getElementById("eraseAlert");
+  alertEl.textContent = "";
+  alertEl.className = "inline-alert";
+  const patientCode = document.getElementById("erasePatientCode").value.trim();
+  const phone = document.getElementById("erasePhone").value.replace(/\D/g, "");
+  if (!window.confirm(`Permanently erase record ${patientCode} and cancel any active bookings?`)) return;
+
+  const { ok, data } = await apiJson("/api/patients/erase", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patient_code: patientCode, phone }),
+  });
+
+  if (!ok || !data.ok) {
+    alertEl.textContent = data.error || "Erasure failed.";
+    alertEl.classList.add("err");
+    showToast(data.error || "Verification failed.", "err");
+    return;
+  }
+
+  alertEl.textContent = data.message;
+  alertEl.classList.add("ok");
+  showToast(data.message, "ok");
+  state.slots = data.slots || state.slots;
+  renderDeptFilterPills();
+  renderSlots();
+  renderDashboardData(data);
+  syncHoloPassPreview(null);
   e.target.reset();
 }
 
-// ---------- TAB 3: Smart Booking & Printable Visit Slip ----------
-function populateDepartmentFilter() {
-  const select = document.getElementById("bookDeptSelect");
-  select.innerHTML =
-    `<option value="">All Departments (${state.departments.length})</option>` +
-    state.departments
-      .map(
-        (d) =>
-          `<option value="${d.id}">${escapeHtml(d.name)} — ₹${d.consultation_fee} (${escapeHtml(d.floor)})</option>`
-      )
-      .join("");
+function renderDeptFilterPills() {
+  const container = document.getElementById("deptPills");
+  const counts = {};
+  state.slots.forEach((s) => { counts[s.department_id] = (counts[s.department_id] || 0) + 1; });
+  const allPill = `<button type="button" class="dept-pill ${state.selectedDeptFilter === "" ? "active" : ""}" data-dept="">All (${state.slots.length})</button>`;
+  const deptPills = state.departments.map((d) => {
+    const active = String(state.selectedDeptFilter) === String(d.id) ? "active" : "";
+    return `<button type="button" class="dept-pill ${active}" data-dept="${d.id}">${escapeHtml(d.name)} (${counts[d.id] || 0})</button>`;
+  }).join("");
+  container.innerHTML = allPill + deptPills;
+  container.querySelectorAll(".dept-pill").forEach((btn) => {
+    btn.addEventListener("click", () => { state.selectedDeptFilter = btn.dataset.dept; renderDeptFilterPills(); renderSlots(); });
+  });
+}
+
+function getInitials(name) {
+  return String(name || "DR").replace(/^Dr\.?\s*/i, "").split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
 }
 
 function renderSlots() {
-  const deptId = document.getElementById("bookDeptSelect").value;
-  const filtered = deptId
-    ? state.slots.filter((s) => String(s.department_id) === String(deptId))
-    : state.slots;
-
-  document.getElementById("slotsCountLabel").textContent = `${filtered.length} open slot(s)`;
-  const grid = document.getElementById("slotsGrid");
+  const filtered = state.selectedDeptFilter ? state.slots.filter((s) => String(s.department_id) === String(state.selectedDeptFilter)) : state.slots;
+  document.getElementById("slotsCountLabel").textContent = `${filtered.length} open slots`;
+  const container = document.getElementById("slotsGrid");
 
   if (!filtered.length) {
-    grid.innerHTML = `<div class="muted small">No open slots left for this department.</div>`;
+    container.innerHTML = `<div class="muted small">No open slots left for this department.</div>`;
     state.selectedSlotId = null;
     updateSelectedSlotUI();
     return;
   }
+  if (!filtered.some((s) => s.slot_id === state.selectedSlotId)) state.selectedSlotId = null;
 
-  // Clear selection if slot is no longer in filtered list
-  if (!filtered.some((s) => s.slot_id === state.selectedSlotId)) {
-    state.selectedSlotId = null;
-  }
-
-  grid.innerHTML = filtered
-    .map(
-      (s) => `
-      <button type="button" class="slot-pill ${s.slot_id === state.selectedSlotId ? "selected" : ""}"
-              data-slot-id="${s.slot_id}">
-        <div class="slot-time">${escapeHtml(s.slot_time)}</div>
-        <div class="slot-doc">${escapeHtml(s.doctor_name)}</div>
-        <div class="slot-doc">${escapeHtml(s.department_name)} • Room ${escapeHtml(s.room_no)}</div>
-      </button>
-    `
-    )
-    .join("");
-
-  grid.querySelectorAll(".slot-pill").forEach((pill) => {
-    pill.addEventListener("click", () => {
-      state.selectedSlotId = Number(pill.dataset.slotId);
-      renderSlots();
-      updateSelectedSlotUI();
-    });
+  const byDoctor = new Map();
+  filtered.forEach((s) => {
+    if (!byDoctor.has(s.doctor_id)) {
+      byDoctor.set(s.doctor_id, { doctor_name: s.doctor_name, qualification: s.qualification, department_name: s.department_name, room_no: s.room_no, fee: s.consultation_fee, slots: [] });
+    }
+    byDoctor.get(s.doctor_id).slots.push(s);
   });
 
+  container.innerHTML = Array.from(byDoctor.values()).map((doc) => `
+    <div class="doc-card">
+      <div class="doc-card-head">
+        <div class="doc-avatar">${escapeHtml(getInitials(doc.doctor_name))}</div>
+        <div class="doc-info"><strong>${escapeHtml(doc.doctor_name)}</strong><span>${escapeHtml(doc.qualification || doc.department_name)}</span></div>
+        <div class="doc-badges">
+          <span class="mini-badge">Room ${escapeHtml(doc.room_no)}</span>
+          <span class="mini-badge badge-fee mono">${doc.fee === 0 ? "Free" : "₹" + doc.fee}</span>
+        </div>
+      </div>
+      <div class="time-chip-grid">
+        ${doc.slots.map((s) => `<button type="button" class="slot-chip mono ${s.slot_id === state.selectedSlotId ? "selected" : ""}" data-slot-id="${s.slot_id}">${escapeHtml(s.slot_time)}</button>`).join("")}
+      </div>
+    </div>
+  `).join("");
+
+  container.querySelectorAll(".slot-chip").forEach((chip) => {
+    chip.addEventListener("click", () => { state.selectedSlotId = Number(chip.dataset.slotId); renderSlots(); updateSelectedSlotUI(); });
+  });
   updateSelectedSlotUI();
 }
 
@@ -380,14 +993,8 @@ function updateSelectedSlotUI() {
   const banner = document.getElementById("selectedSlotSummary");
   const confirmBtn = document.getElementById("confirmBookingBtn");
   const slot = state.slots.find((s) => s.slot_id === state.selectedSlotId);
-
-  if (!slot) {
-    banner.classList.add("hidden");
-    confirmBtn.disabled = true;
-    return;
-  }
-
-  banner.textContent = `Selected: ${slot.slot_time} with ${slot.doctor_name} (${slot.department_name}, Room ${slot.room_no}, Fee ₹${slot.consultation_fee})`;
+  if (!slot) { banner.classList.add("hidden"); confirmBtn.disabled = true; return; }
+  banner.textContent = `Ready to Lock: ${slot.slot_time} • ${slot.doctor_name} (${slot.department_name}, Room ${slot.room_no}, ${slot.consultation_fee === 0 ? "Free Triage" : "₹" + slot.consultation_fee})`;
   banner.classList.remove("hidden");
   confirmBtn.disabled = false;
 }
@@ -395,52 +1002,52 @@ function updateSelectedSlotUI() {
 async function verifyBookingPatient() {
   const val = document.getElementById("bookPatientInput").value.trim();
   const statusEl = document.getElementById("patientVerifyStatus");
-  if (!val) {
-    statusEl.textContent = "Enter a Patient ID (PAT-1001) or 10-digit phone number.";
-    return;
-  }
-  const res = await fetch(`/api/patients/lookup?q=${encodeURIComponent(val)}`);
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    statusEl.textContent = data.error || "Patient not found.";
-    return;
-  }
+  if (!val) { statusEl.textContent = "Enter a Patient ID (PAT-1001) or 10-digit mobile number."; statusEl.className = "verify-line err small"; return; }
+  const { ok, data } = await apiJson(`/api/patients/lookup?q=${encodeURIComponent(val)}`);
+  if (!ok || !data.ok) { statusEl.textContent = data.error || "Patient not found."; statusEl.className = "verify-line err small"; return; }
   const p = data.patient;
-  statusEl.textContent = `Verified: ${p.full_name} (${p.patient_code}, ${p.age}/${p.gender}, Blood: ${p.blood_group})`;
+  statusEl.textContent = data.masked
+    ? `Verified (Privacy Masked): ${p.full_name} • ${p.patient_code} • ${p.phone}`
+    : `Verified (Staff): ${p.full_name} (${p.patient_code}, ${p.age}/${p.gender}, Blood: ${p.blood_group})`;
+  statusEl.className = "verify-line ok small";
 }
 
 function buildReceiptHtml(r) {
   return `
-    <div class="receipt-header">
+    <div class="bp-top">
       <div>
-        <strong>Hospital Reception Assistant AI — OPD Visit Slip</strong>
-        <div class="small muted">Issued: ${escapeHtml(r.booked_at)}</div>
+        <span class="bp-kicker">OPD BOARDING PASS</span>
+        <div class="bp-hosp">Hospital Reception Assistant AI</div>
+        <div class="small muted mono">${escapeHtml(r.booked_at)}</div>
       </div>
-      <div class="receipt-token">${escapeHtml(r.token_number)}</div>
+      <div class="bp-token-box">
+        <span>QUEUE TOKEN</span>
+        <strong class="mono">${escapeHtml(r.token_number)}</strong>
+      </div>
     </div>
-    <div class="receipt-grid">
-      <div><strong>Patient:</strong> ${escapeHtml(r.patient_name)}</div>
-      <div><strong>Patient ID:</strong> ${escapeHtml(r.patient_code)}</div>
-      <div><strong>Age / Gender:</strong> ${escapeHtml(r.age)} / ${escapeHtml(r.gender)}</div>
-      <div><strong>Blood Group:</strong> ${escapeHtml(r.blood_group)}</div>
-      <div><strong>Department:</strong> ${escapeHtml(r.department_name)}</div>
-      <div><strong>Slot Time:</strong> ${escapeHtml(r.slot_time)}</div>
-      <div><strong>Doctor:</strong> ${escapeHtml(r.doctor_name)}</div>
-      <div><strong>Room:</strong> ${escapeHtml(r.room_no)} (${escapeHtml(r.floor)}, ${escapeHtml(r.wing)})</div>
-      <div><strong>Consultation Fee:</strong> ₹${escapeHtml(r.consultation_fee)}</div>
-      <div><strong>Status:</strong> ${escapeHtml(r.status)}</div>
+    <div class="bp-divider" aria-hidden="true"></div>
+    <div class="bp-grid">
+      <div><span>PATIENT</span><strong>${escapeHtml(r.patient_name)}</strong></div>
+      <div><span>PATIENT ID</span><strong class="mono">${escapeHtml(r.patient_code)}</strong></div>
+      <div><span>DEPARTMENT</span><strong>${escapeHtml(r.department_name)}</strong></div>
+      <div><span>TIME SLOT</span><strong class="mono">${escapeHtml(r.slot_time)}</strong></div>
+      <div><span>DOCTOR</span><strong>${escapeHtml(r.doctor_name)}</strong></div>
+      <div><span>LOCATION</span><strong>Room ${escapeHtml(r.room_no)} (${escapeHtml(r.floor)})</strong></div>
+      <div><span>FEE</span><strong class="mono">${r.consultation_fee === 0 ? "Waived" : "₹" + escapeHtml(r.consultation_fee)}</strong></div>
+      <div><span>STATUS</span><strong>${escapeHtml(r.status)}</strong></div>
     </div>
-    ${r.symptoms ? `<div class="small" style="margin-bottom:10px;"><strong>Symptoms Note:</strong> ${escapeHtml(r.symptoms)}</div>` : ""}
-    <div class="receipt-route">
-      <strong>Wayfinding Directions:</strong> ${escapeHtml(r.directions)}
+    ${r.symptoms ? `<div class="bp-note"><strong>Visit Note:</strong> ${escapeHtml(r.symptoms)}</div>` : ""}
+    <div class="bp-route"><strong>Turn-by-Turn Route:</strong> ${escapeHtml(r.directions)}</div>
+    <div class="bp-bottom">
+      <div class="bp-barcode" aria-hidden="true"></div>
+      ${buildMiniQrSvg(r.token_number + r.booked_at)}
     </div>
   `;
 }
 
 function printReceipt(receipt) {
   if (!receipt) return;
-  const container = document.getElementById("printContainer");
-  container.innerHTML = `<div class="receipt-card">${buildReceiptHtml(receipt)}</div>`;
+  document.getElementById("printContainer").innerHTML = `<div class="boarding-pass">${buildReceiptHtml(receipt)}</div>`;
   window.print();
 }
 
@@ -448,34 +1055,31 @@ async function confirmBooking() {
   const alertEl = document.getElementById("bookAlert");
   alertEl.textContent = "";
   alertEl.className = "inline-alert";
-
-  const patientIdentifier = document.getElementById("bookPatientInput").value.trim();
-  const symptoms = document.getElementById("bookSymptoms").value.trim();
-
-  const res = await fetch("/api/appointments", {
+  const { ok, data } = await apiJson("/api/appointments", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      patient_identifier: patientIdentifier,
+      patient_identifier: document.getElementById("bookPatientInput").value.trim(),
       slot_id: state.selectedSlotId,
-      symptoms,
+      symptoms: document.getElementById("bookSymptoms").value.trim(),
     }),
   });
-  const data = await res.json();
-
-  if (!res.ok || !data.ok) {
+  if (!ok || !data.ok) {
     alertEl.textContent = data.error || "Could not book slot.";
     alertEl.classList.add("err");
+    showToast(data.error || "Booking failed.", "err");
     return;
   }
 
   alertEl.textContent = data.message;
   alertEl.classList.add("ok");
+  showToast(data.message, "ok");
+  fireConfetti();
 
   state.slots = data.slots;
   state.selectedSlotId = null;
   state.latestReceipt = data.receipt;
-
+  renderDeptFilterPills();
   renderSlots();
   renderDashboardData(data);
 
@@ -487,148 +1091,237 @@ async function confirmBooking() {
   document.getElementById("bookSymptoms").value = "";
 }
 
-// ---------- TAB 4: Auto Wayfinding ----------
-function renderWayfinding(departments) {
-  const grid = document.getElementById("wayfindingGrid");
-  if (!departments.length) {
-    grid.innerHTML = `<div class="muted">No matching departments found.</div>`;
+function highlightBlueprint(dept) {
+  const zones = document.querySelectorAll("#hospitalFloorSvg .map-zone");
+  const pathEl = document.getElementById("animatedRoutePath");
+  const dotEl = document.getElementById("routeDestDot");
+  const quickBookBtn = document.getElementById("mapQuickBookBtn");
+  const walkBadge = document.getElementById("mapWalkBadge");
+
+  zones.forEach((z) => z.classList.remove("active-zone"));
+  if (!dept) {
+    pathEl.classList.add("hidden"); dotEl.classList.add("hidden");
+    quickBookBtn.classList.add("hidden"); walkBadge.classList.add("hidden");
+    document.getElementById("mapFloorTitle").textContent = "Select any Wing or Department to Trace Path";
+    document.getElementById("mapRouteBanner").textContent = "Start: Main Reception Lobby (GF)";
     return;
   }
 
-  grid.innerHTML = departments
-    .map((d) => {
-      const isEmergency = d.name.toLowerCase().includes("emergency");
-      return `
-        <div class="dept-card ${isEmergency ? "emergency-card" : ""}">
-          <div class="dept-top">
-            <h3>${escapeHtml(d.name)}</h3>
-            <span class="tag">${escapeHtml(d.token_prefix)}</span>
-          </div>
-          <div class="dept-loc">${escapeHtml(d.floor)} &bull; ${escapeHtml(d.wing)} &bull; ${escapeHtml(d.room_range)}</div>
-          <p class="dept-dir">${escapeHtml(d.directions)}</p>
-          <div class="dept-foot">
-            <span>Hours: ${escapeHtml(d.open_hours)}</span>
-            <span>Fee: ${d.consultation_fee === 0 ? "Free Triage" : "₹" + d.consultation_fee}</span>
-          </div>
-        </div>
-      `;
-    })
-    .join("");
+  zones.forEach((z) => { if (z.dataset.wing === dept.wing) z.classList.add("active-zone"); });
+  const route = WING_PATHS[dept.wing];
+  if (route) {
+    pathEl.setAttribute("d", route.d);
+    pathEl.classList.remove("hidden", "emg-path");
+    dotEl.setAttribute("cx", route.x); dotEl.setAttribute("cy", route.y);
+    dotEl.classList.remove("hidden", "emg-dot");
+    if (route.emg) { pathEl.classList.add("emg-path"); dotEl.classList.add("emg-dot"); }
+    walkBadge.textContent = route.walk;
+    walkBadge.classList.remove("hidden");
+  }
+
+  document.getElementById("mapFloorTitle").textContent = `${dept.name} — ${dept.floor}, ${dept.wing} (${dept.room_range})`;
+  document.getElementById("mapRouteBanner").textContent = dept.directions;
+  quickBookBtn.dataset.deptId = dept.id;
+  quickBookBtn.classList.remove("hidden");
 }
 
-// ---------- TAB 5: Live Queue, Metrics & Feedback History ----------
+function focusDepartmentOnMap(deptId) {
+  const dept = state.departments.find((d) => d.id === deptId);
+  if (!dept) return;
+  state.selectedWayfindingDeptId = dept.id;
+  state.selectedFloor = "all";
+  document.querySelectorAll(".floor-pill").forEach((p) => p.classList.toggle("active", p.dataset.floor === "all"));
+  document.getElementById("wayfindingSearch").value = "";
+  renderWayfinding();
+  highlightBlueprint(dept);
+}
+
+function renderWayfinding() {
+  const q = document.getElementById("wayfindingSearch").value.toLowerCase().trim();
+  const filtered = state.departments.filter((d) => {
+    const matchFloor = state.selectedFloor === "all" || d.floor === state.selectedFloor;
+    const matchText = !q || d.name.toLowerCase().includes(q) || d.floor.toLowerCase().includes(q) || d.wing.toLowerCase().includes(q) || d.room_range.toLowerCase().includes(q);
+    return matchFloor && matchText;
+  });
+
+  const grid = document.getElementById("wayfindingGrid");
+  if (!filtered.length) { grid.innerHTML = `<div class="muted small">No matching departments found.</div>`; return; }
+
+  grid.innerHTML = filtered.map((d) => {
+    const isEmergency = d.name.toLowerCase().includes("emergency");
+    const isSelected = d.id === state.selectedWayfindingDeptId;
+    return `
+      <div class="dept-card ${isEmergency ? "emergency-card" : ""} ${isSelected ? "selected-dept" : ""}" data-dept-id="${d.id}">
+        <div class="dept-top"><h3>${escapeHtml(d.name)}</h3><span class="tag mono">${escapeHtml(d.token_prefix)}</span></div>
+        <div class="dept-loc">${escapeHtml(d.floor)} &bull; ${escapeHtml(d.wing)} &bull; ${escapeHtml(d.room_range)}</div>
+        <p class="dept-dir">${escapeHtml(d.directions)}</p>
+        <div class="dept-foot"><span>${escapeHtml(d.open_hours)}</span><strong class="mono">${d.consultation_fee === 0 ? "Free Triage" : "₹" + d.consultation_fee}</strong></div>
+      </div>
+    `;
+  }).join("");
+
+  grid.querySelectorAll(".dept-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      const id = Number(card.dataset.deptId);
+      state.selectedWayfindingDeptId = id;
+      renderWayfinding();
+      highlightBlueprint(state.departments.find((d) => d.id === id));
+    });
+  });
+}
+
 function renderDashboardData(data) {
+  if (typeof data.is_staff === "boolean") applyStaffModeUI(data.is_staff);
   if (data.metrics) updateMetrics(data.metrics);
   if (data.model_stats) updateModelStats(data.model_stats);
 
   if (data.queue_summary) {
-    const qBody = document.getElementById("queueTableBody");
-    qBody.innerHTML = data.queue_summary
-      .map(
-        (q) => `
+    document.getElementById("queueTableBody").innerHTML = data.queue_summary.map((q) => {
+      const total = q.total_slots || Math.max(q.open_slots, 1);
+      const pct = Math.round((q.open_slots / total) * 100);
+      let waitBadge = `<span class="wait-pill wait-ok">~${q.est_wait_mins} min</span>`;
+      if (q.department_name === "Emergency & Trauma") waitBadge = `<span class="wait-pill wait-emg">Immediate</span>`;
+      else if (q.est_wait_mins === 0) waitBadge = `<span class="wait-pill wait-ok">No wait</span>`;
+      else if (q.est_wait_mins >= 18) waitBadge = `<span class="wait-pill wait-warn">~${q.est_wait_mins} min</span>`;
+      return `
         <tr>
-          <td><strong>${escapeHtml(q.department_name)}</strong></td>
-          <td>${escapeHtml(q.floor)}, ${escapeHtml(q.wing)}</td>
-          <td>${q.active_tokens}</td>
-          <td>${q.open_slots}</td>
-          <td>${q.est_wait_mins === 0 ? "Immediate" : "~" + q.est_wait_mins + " min"}</td>
+          <td><strong>${escapeHtml(q.department_name)}</strong><div class="small muted">${escapeHtml(q.floor)}, ${escapeHtml(q.wing)}</div></td>
+          <td class="mono">${q.active_tokens}</td>
+          <td><div class="cap-wrap"><div class="cap-bar"><div class="cap-fill" style="width:${pct}%"></div></div><span class="small muted mono">${q.open_slots}/${total}</span></div></td>
+          <td>${waitBadge}</td>
         </tr>
-      `
-      )
-      .join("");
+      `;
+    }).join("");
   }
 
   if (data.recent_appointments) {
+    const head = document.getElementById("recentApptsHead");
     const aBody = document.getElementById("recentApptsBody");
-    if (!data.recent_appointments.length) {
-      aBody.innerHTML = `<tr><td colspan="6" class="muted center">No appointments booked yet.</td></tr>`;
+    const clearCancelledBtn = document.getElementById("clearCancelledBtn");
+
+    if (state.isStaff) {
+      clearCancelledBtn.classList.toggle("hidden", !data.recent_appointments.some((a) => a.status === "Cancelled"));
+      head.innerHTML = `<tr><th>Token</th><th>Patient</th><th>Department</th><th>Slot</th><th>Status</th><th>Actions</th></tr>`;
+      if (!data.recent_appointments.length) {
+        aBody.innerHTML = `<tr><td colspan="6" class="muted center">No appointments booked yet.</td></tr>`;
+      } else {
+        aBody.innerHTML = data.recent_appointments.map((a) => {
+          const isConfirmed = a.status === "Confirmed";
+          return `
+            <tr>
+              <td><strong class="mono">${escapeHtml(a.token_number)}</strong></td>
+              <td>${escapeHtml(a.patient_name)} <span class="muted mono">(${escapeHtml(a.patient_code)})</span></td>
+              <td>${escapeHtml(a.department_name)}</td>
+              <td class="mono">${escapeHtml(a.slot_time)}</td>
+              <td><span class="status-pill ${isConfirmed ? "status-confirmed" : "status-cancelled"}">${escapeHtml(a.status)}</span></td>
+              <td class="action-cell">
+                <button type="button" class="btn btn-outline btn-sm reprint-btn" data-token="${escapeHtml(a.token_number)}">Print</button>
+                ${isConfirmed
+                  ? `<button type="button" class="btn btn-danger-ghost btn-sm cancel-btn" data-token="${escapeHtml(a.token_number)}">Cancel</button>`
+                  : `<button type="button" class="btn btn-danger-ghost btn-sm delete-appt-btn" data-token="${escapeHtml(a.token_number)}">Delete</button>`}
+              </td>
+            </tr>
+          `;
+        }).join("");
+
+        aBody.querySelectorAll(".reprint-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const { ok, data: r } = await apiJson(`/api/appointments/${encodeURIComponent(btn.dataset.token)}`);
+            if (ok && r.ok) printReceipt(r.receipt);
+          });
+        });
+        aBody.querySelectorAll(".cancel-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const { ok, data: r } = await apiJson(`/api/appointments/${encodeURIComponent(btn.dataset.token)}/cancel`, { method: "POST" });
+            if (!ok || !r.ok) { showToast(r.error || "Could not cancel.", "err"); return; }
+            state.slots = r.slots; renderDeptFilterPills(); renderSlots(); renderDashboardData(r); showToast(r.message, "ok");
+          });
+        });
+        aBody.querySelectorAll(".delete-appt-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const { ok, data: r } = await apiJson(`/api/appointments/${encodeURIComponent(btn.dataset.token)}`, { method: "DELETE" });
+            if (!ok || !r.ok) { showToast(r.error || "Could not delete.", "err"); return; }
+            state.slots = r.slots; renderDeptFilterPills(); renderSlots(); renderDashboardData(r); showToast(r.message, "ok");
+          });
+        });
+      }
     } else {
-      aBody.innerHTML = data.recent_appointments
-        .map(
-          (a) => `
+      clearCancelledBtn.classList.add("hidden");
+      head.innerHTML = `<tr><th>Token</th><th>Department</th><th>Doctor &amp; Room</th><th>Slot</th><th>Status</th></tr>`;
+      if (!data.recent_appointments.length) {
+        aBody.innerHTML = `<tr><td colspan="5" class="muted center">No active queue tokens yet.</td></tr>`;
+      } else {
+        aBody.innerHTML = data.recent_appointments.map((a) => `
           <tr>
-            <td><strong>${escapeHtml(a.token_number)}</strong></td>
-            <td>${escapeHtml(a.patient_name)} (${escapeHtml(a.patient_code)})</td>
+            <td><strong class="mono">${escapeHtml(a.token_number)}</strong></td>
             <td>${escapeHtml(a.department_name)}</td>
             <td>${escapeHtml(a.doctor_name)} (Room ${escapeHtml(a.room_no)})</td>
-            <td>${escapeHtml(a.slot_time)}</td>
-            <td><button type="button" class="btn btn-outline btn-sm reprint-btn" data-token="${escapeHtml(a.token_number)}">Print</button></td>
+            <td class="mono">${escapeHtml(a.slot_time)}</td>
+            <td><span class="status-pill ${a.status === "Confirmed" ? "status-confirmed" : "status-cancelled"}">${escapeHtml(a.status)}</span></td>
           </tr>
-        `
-        )
-        .join("");
-
-      aBody.querySelectorAll(".reprint-btn").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const res = await fetch(`/api/appointments/${encodeURIComponent(btn.dataset.token)}`);
-          const resData = await res.json();
-          if (res.ok && resData.ok) printReceipt(resData.receipt);
-        });
-      });
+        `).join("");
+      }
     }
   }
 
   if (data.feedback_history) {
     const fBody = document.getElementById("feedbackLogBody");
-    if (!data.feedback_history.length) {
-      fBody.innerHTML = `<tr><td colspan="3" class="muted center">No feedback corrections submitted yet.</td></tr>`;
-    } else {
-      fBody.innerHTML = data.feedback_history
-        .map(
-          (f) => `
-          <tr>
-            <td>${escapeHtml(f.user_query)}</td>
-            <td>${escapeHtml(f.predicted_intent)}</td>
-            <td><span class="tag">${escapeHtml(f.corrected_intent)}</span></td>
-          </tr>
-        `
-        )
-        .join("");
-    }
+    fBody.innerHTML = !data.feedback_history.length
+      ? `<tr><td colspan="3" class="muted center">No feedback corrections submitted yet.</td></tr>`
+      : data.feedback_history.map((f) => `<tr><td>${escapeHtml(f.user_query)}</td><td class="muted">${escapeHtml(f.predicted_intent)}</td><td><span class="tag">${escapeHtml(f.corrected_intent)}</span></td></tr>`).join("");
   }
 }
 
 async function refreshDashboard() {
-  const res = await fetch("/api/metrics");
-  const data = await res.json();
+  const { ok, data } = await apiJson("/api/metrics");
+  if (!ok) return;
   renderDashboardData(data);
-  if (data.recent_patients) renderRecentPatients(data.recent_patients);
+  if (state.isStaff && data.recent_patients) { state.staffPatients = data.recent_patients; renderRecentPatients(state.staffPatients); }
 }
 
 async function lookupToken() {
   const token = document.getElementById("tokenLookupInput").value.trim();
   const out = document.getElementById("tokenLookupResult");
-  if (!token) {
-    out.innerHTML = `<div class="inline-alert err">Please enter a token number.</div>`;
-    return;
-  }
-
-  const res = await fetch(`/api/appointments/${encodeURIComponent(token)}`);
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    out.innerHTML = `<div class="inline-alert err">${escapeHtml(data.error || "Token not found.")}</div>`;
-    return;
-  }
-
-  out.innerHTML = `
-    <div class="receipt-card" style="margin-top:8px;">
-      ${buildReceiptHtml(data.receipt)}
-      <button type="button" id="lookupPrintBtn" class="btn btn-secondary full-width" style="margin-top:10px;">
-        Print Visit Slip
-      </button>
-    </div>
-  `;
+  if (!token) { out.innerHTML = `<div class="inline-alert err">Please enter a token number (e.g. GEN-001).</div>`; return; }
+  const { ok, data } = await apiJson(`/api/appointments/${encodeURIComponent(token)}`);
+  if (!ok || !data.ok) { out.innerHTML = `<div class="inline-alert err">${escapeHtml(data.error || "Token not found.")}</div>`; return; }
+  out.innerHTML = `<div class="boarding-pass" style="margin-top:12px;">${buildReceiptHtml(data.receipt)}<button type="button" id="lookupPrintBtn" class="btn btn-primary full-width" style="margin-top:10px;">Print Visit Slip</button></div>`;
   document.getElementById("lookupPrintBtn").addEventListener("click", () => printReceipt(data.receipt));
 }
 
-// ---------- Event Listeners ----------
 document.addEventListener("DOMContentLoaded", () => {
+  initTheme();
+  startLiveClock();
+  startPlasmaOrb();
+  setupSpotlightCards();
+  setupHolo3DTilt();
   bootstrap();
   setupVoiceSensor();
 
-  document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openCmdPalette(); return; }
+    if (e.key === "Escape") { closeStaffModal(); closeCmdPalette(); return; }
+    if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+      e.preventDefault(); switchTab("chat"); document.getElementById("chatInput").focus();
+    }
   });
+
+  document.getElementById("openCmdBtn").addEventListener("click", openCmdPalette);
+  document.getElementById("cmdSearchInput").addEventListener("input", (e) => renderCmdResults(e.target.value));
+  document.getElementById("cmdModal").addEventListener("click", (e) => { if (e.target.id === "cmdModal") closeCmdPalette(); });
+
+  document.getElementById("themeToggleBtn").addEventListener("click", () => {
+    applyTheme((document.documentElement.getAttribute("data-theme") || "dark") === "dark" ? "light" : "dark");
+  });
+  document.querySelectorAll(".nav-btn").forEach((btn) => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+  document.getElementById("clearSessionBtn").addEventListener("click", clearPatientScreen);
+
+  document.getElementById("staffModeBtn").addEventListener("click", () => (state.isStaff ? handleStaffLogout() : openStaffModal()));
+  document.getElementById("openStaffFromRegBtn").addEventListener("click", openStaffModal);
+  document.getElementById("closeStaffModalBtn").addEventListener("click", closeStaffModal);
+  document.getElementById("cancelStaffModalBtn").addEventListener("click", closeStaffModal);
+  document.getElementById("staffModal").addEventListener("click", (e) => { if (e.target.id === "staffModal") closeStaffModal(); });
+  document.getElementById("staffLoginForm").addEventListener("submit", handleStaffLogin);
 
   document.getElementById("chatForm").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -636,51 +1329,100 @@ document.addEventListener("DOMContentLoaded", () => {
     sendChatQuery(input.value, "text");
     input.value = "";
   });
+  document.getElementById("clearChatBtn").addEventListener("click", () => { resetChatWindow(); showToast("Chat cleared for next patient.", "ok"); });
+  document.querySelectorAll(".quick-chip").forEach((chip) => chip.addEventListener("click", () => sendChatQuery(chip.dataset.query, "quick-action")));
 
-  document.querySelectorAll(".quick-chip").forEach((chip) => {
-    chip.addEventListener("click", () => sendChatQuery(chip.dataset.query, "quick-action"));
+  document.getElementById("fbThumbsUpBtn").addEventListener("click", () => {
+    const s = document.getElementById("fbStatus");
+    s.className = "inline-alert ok"; s.textContent = "Verified accurate! No retraining needed.";
+    showToast("Routing verified as accurate.", "ok");
   });
-
+  document.getElementById("fbOpenEditBtn").addEventListener("click", () => document.getElementById("fbEditorWrap").classList.toggle("hidden"));
   document.getElementById("fbSubmitBtn").addEventListener("click", async () => {
-    const corrected = document.getElementById("fbCorrectSelect").value;
     const statusEl = document.getElementById("fbStatus");
-    const res = await fetch("/api/feedback", {
+    const { ok, data } = await apiJson("/api/feedback", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        user_query: state.lastQuery,
-        predicted_intent: state.lastPredictedIntent,
-        corrected_intent: corrected,
-      }),
+      body: JSON.stringify({ user_query: state.lastQuery, predicted_intent: state.lastPredictedIntent, corrected_intent: document.getElementById("fbCorrectSelect").value }),
     });
-    const data = await res.json();
-    statusEl.className = "inline-alert " + (data.ok ? "ok" : "err");
-    statusEl.textContent = data.ok ? data.message : data.error;
-    if (data.ok) renderDashboardData(data);
+    statusEl.className = "inline-alert " + (ok && data.ok ? "ok" : "err");
+    statusEl.textContent = ok && data.ok ? data.message : (data.error || "Failed to save.");
+    if (ok && data.ok) { document.getElementById("fbEditorWrap").classList.add("hidden"); renderDashboardData(data); showToast("Model retrained!", "ok"); }
   });
+
+  document.querySelectorAll("#genderSeg .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#genderSeg .seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active"); document.getElementById("regGender").value = btn.dataset.val; syncHoloPassPreview(null);
+    });
+  });
+  document.querySelectorAll("#bloodGrid .blood-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#bloodGrid .blood-chip").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active"); document.getElementById("regBlood").value = btn.dataset.val; syncHoloPassPreview(null);
+    });
+  });
+  ["regName", "regAge"].forEach((id) => document.getElementById(id).addEventListener("input", () => syncHoloPassPreview(null)));
+  document.getElementById("regPhone").addEventListener("input", () => { updateDigitCounter("regPhone", "phoneCount"); syncHoloPassPreview(null); });
+  document.getElementById("regEmergency").addEventListener("input", () => { updateDigitCounter("regEmergency", "emgCount"); syncHoloPassPreview(null); });
 
   document.getElementById("registerForm").addEventListener("submit", handleRegistrationSubmit);
+  document.getElementById("selfEraseForm").addEventListener("submit", handleSelfEraseSubmit);
+  document.getElementById("hidePassBtn").addEventListener("click", () => { resetIntakeControls(); syncHoloPassPreview(null); });
+  document.getElementById("staffPatientSearch").addEventListener("input", () => renderRecentPatients(state.staffPatients));
 
-  document.getElementById("goToBookingBtn").addEventListener("click", () => {
-    switchTab("booking");
+  document.getElementById("fillDemoPatientBtn").addEventListener("click", () => {
+    const r = String(Math.floor(1000 + Math.random() * 8999));
+    document.getElementById("regName").value = "Aarav Sharma";
+    document.getElementById("regAge").value = "21";
+    document.getElementById("regPhone").value = "987654" + r;
+    document.getElementById("regEmergency").value = "912345" + r;
+    document.getElementById("regConsent").checked = true;
+    document.querySelectorAll("#genderSeg .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.val === "Male"));
+    document.getElementById("regGender").value = "Male";
+    document.querySelectorAll("#bloodGrid .blood-chip").forEach((b) => b.classList.toggle("active", b.dataset.val === "O+"));
+    document.getElementById("regBlood").value = "O+";
+    updateDigitCounter("regPhone", "phoneCount");
+    updateDigitCounter("regEmergency", "emgCount");
+    syncHoloPassPreview(null);
+    showToast("Demo patient loaded — hover over the 3D holographic pass!", "ok");
   });
 
-  document.getElementById("bookDeptSelect").addEventListener("change", renderSlots);
+  document.getElementById("goToBookingBtn").addEventListener("click", () => switchTab("booking"));
   document.getElementById("lookupPatientBtn").addEventListener("click", verifyBookingPatient);
   document.getElementById("confirmBookingBtn").addEventListener("click", confirmBooking);
   document.getElementById("printSlipBtn").addEventListener("click", () => printReceipt(state.latestReceipt));
 
-  document.getElementById("wayfindingSearch").addEventListener("input", (e) => {
-    const q = e.target.value.toLowerCase().trim();
-    const filtered = state.departments.filter(
-      (d) =>
-        d.name.toLowerCase().includes(q) ||
-        d.floor.toLowerCase().includes(q) ||
-        d.wing.toLowerCase().includes(q)
-    );
-    renderWayfinding(filtered);
+  document.getElementById("mapQuickBookBtn").addEventListener("click", (e) => {
+    const deptId = e.currentTarget.dataset.deptId;
+    if (deptId) { state.selectedDeptFilter = String(deptId); renderDeptFilterPills(); renderSlots(); }
+    switchTab("booking");
   });
 
-  document.getElementById("refreshDashBtn").addEventListener("click", refreshDashboard);
+  document.querySelectorAll("#hospitalFloorSvg .clickable-zone").forEach((zone) => {
+    zone.addEventListener("click", () => {
+      const match = state.departments.find((d) => d.wing === zone.dataset.wing);
+      if (match) { state.selectedWayfindingDeptId = match.id; renderWayfinding(); highlightBlueprint(match); }
+    });
+  });
+
+  document.getElementById("wayfindingSearch").addEventListener("input", renderWayfinding);
+  document.querySelectorAll(".floor-pill").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      state.selectedFloor = pill.dataset.floor;
+      document.querySelectorAll(".floor-pill").forEach((p) => p.classList.remove("active"));
+      pill.classList.add("active");
+      renderWayfinding();
+    });
+  });
+
+  document.getElementById("clearCancelledBtn").addEventListener("click", async () => {
+    const { ok, data } = await apiJson("/api/appointments/cancelled", { method: "DELETE" });
+    if (!ok || !data.ok) { showToast(data.error || "Could not clear cancelled records.", "err"); return; }
+    renderDashboardData(data);
+    showToast(data.message, "ok");
+  });
+
+  document.getElementById("refreshDashBtn").addEventListener("click", () => { refreshDashboard(); showToast("Live queue & metrics refreshed.", "ok"); });
   document.getElementById("tokenLookupBtn").addEventListener("click", lookupToken);
 });

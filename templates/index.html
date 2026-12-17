@@ -1,461 +1,727 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hospital Reception Assistant AI</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='5') }}" />
 </head>
 <body>
-  <div class="app-shell no-print">
-    <!-- Top Kiosk Header -->
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark">+</div>
+  <div class="aurora-stage no-print" aria-hidden="true">
+    <div class="aurora-blob blob-1"></div>
+    <div class="aurora-blob blob-2"></div>
+    <div class="aurora-blob blob-3"></div>
+    <div class="mesh-grid"></div>
+  </div>
+
+  <canvas id="fxCanvas" class="fx-canvas no-print" aria-hidden="true"></canvas>
+
+  <div class="kiosk-frame no-print">
+    <!-- Floating Glass Left Rail -->
+    <aside class="sidebar-dock" aria-label="Primary Navigation">
+      <div class="dock-brand">
+        <div class="dock-logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+        </div>
         <div>
+          <span class="dock-title">Reception AI</span>
+          <span class="dock-sub">PEAS &bull; Spatial Kiosk</span>
+        </div>
+      </div>
+
+      <button type="button" id="openCmdBtn" class="cmd-trigger" title="Quick Command Palette (Cmd+K)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span>Quick Search...</span>
+        <kbd>⌘K</kbd>
+      </button>
+
+      <nav class="dock-nav" role="tablist">
+        <button class="nav-btn active" data-tab="chat">
+          <span class="nav-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </span>
+          <span class="nav-label">AI Concierge</span>
+          <span class="nav-pill">Voice</span>
+        </button>
+
+        <button class="nav-btn" data-tab="register">
+          <span class="nav-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+          </span>
+          <span class="nav-label">Fast Check-In</span>
+        </button>
+
+        <button class="nav-btn" data-tab="booking">
+          <span class="nav-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          </span>
+          <span class="nav-label">Smart Booking</span>
+        </button>
+
+        <button class="nav-btn" data-tab="wayfinding">
+          <span class="nav-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+          </span>
+          <span class="nav-label">Floor Blueprint</span>
+        </button>
+
+        <button class="nav-btn" data-tab="dashboard">
+          <span class="nav-icon">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          </span>
+          <span class="nav-label">Live Queue</span>
+          <span class="nav-count" id="queueTabBadge">0</span>
+        </button>
+      </nav>
+
+      <div class="dock-footer">
+        <div class="ecg-card" title="Live AI Agent Telemetry">
+          <div class="ecg-top">
+            <span class="live-dot"></span>
+            <span>Agent Pulse</span>
+            <strong id="topAvgMs" class="mono">-- ms</strong>
+          </div>
+          <svg class="ecg-svg" viewBox="0 0 180 34" preserveAspectRatio="none" aria-hidden="true">
+            <path class="ecg-line" d="M0,18 L34,18 L44,18 L52,8 L60,28 L70,4 L78,24 L86,18 L126,18 L136,12 L144,24 L152,18 L180,18" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+
+        <button type="button" id="staffModeBtn" class="dock-staff-btn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          <span id="staffBtnLabel">Staff Mode</span>
+        </button>
+
+        <div class="dock-mini-row">
+          <button type="button" id="themeToggleBtn" class="dock-mini-btn" title="Switch Theme">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>
+            <span id="themeLabel">Daylight</span>
+          </button>
+          <button type="button" id="clearSessionBtn" class="dock-mini-btn" title="Wipe screen for next visitor">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M3 6h18M8 6V4h8v2m-9 0l1 14h8l1-14"/></svg>
+            <span>Wipe</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Stage -->
+    <div class="main-stage">
+      <header class="stage-header spotlight-card">
+        <div class="stage-heading">
           <h1>Hospital Reception Assistant AI</h1>
-          <p class="subtitle">Self-Service Front-Desk Kiosk &bull; PEAS &amp; 5-Stage AI Agent</p>
-        </div>
-      </div>
-
-      <div class="topbar-right">
-        <div class="live-pills">
-          <span class="pill">Open Slots: <strong id="topOpenSlots">--</strong></span>
-          <span class="pill">Avg Response: <strong id="topAvgMs">-- ms</strong></span>
-          <span class="pill status-online">Agent Online</span>
-        </div>
-        <label class="tts-toggle" title="Read AI replies aloud">
-          <input type="checkbox" id="ttsToggle" />
-          <span>Voice Replies</span>
-        </label>
-      </div>
-    </header>
-
-    <!-- Main Navigation Tabs -->
-    <nav class="tabs" role="tablist">
-      <button class="nav-btn active" data-tab="chat">1. 24/7 AI Query &amp; Voice Bot</button>
-      <button class="nav-btn" data-tab="register">2. Fast Registration</button>
-      <button class="nav-btn" data-tab="booking">3. Smart Booking &amp; Token</button>
-      <button class="nav-btn" data-tab="wayfinding">4. Auto Wayfinding</button>
-      <button class="nav-btn" data-tab="dashboard">5. Live Queue &amp; Metrics</button>
-    </nav>
-
-    <!-- TAB 1: AI QUERY BOT & 5-STAGE CYCLE -->
-    <main class="content">
-      <section id="tab-chat" class="tab-panel active">
-        <div class="chat-layout">
-          <!-- Left: Conversation & Sensors -->
-          <div class="card chat-card">
-            <div class="card-head">
-              <div>
-                <h2>AI Reception Assistant</h2>
-                <p class="muted">Type or speak symptoms, ask for directions, check tokens, or view doctor availability.</p>
-              </div>
-              <span class="badge" id="modelStatsBadge">Model Ready</span>
-            </div>
-
-            <div class="quick-chips">
-              <button class="quick-chip" data-query="I have fever and cough since yesterday">Fever &amp; cough</button>
-              <button class="quick-chip" data-query="I have a migraine and feel dizzy">Migraine &amp; dizziness</button>
-              <button class="quick-chip" data-query="Where is Cardiology department?">Find Cardiology</button>
-              <button class="quick-chip" data-query="Book an appointment for Orthopedics">Book Ortho slot</button>
-              <button class="quick-chip" data-query="What are hospital visiting hours and fees?">Fees &amp; hours</button>
-              <button class="quick-chip chip-danger" data-query="Severe chest pain and cannot breathe">Emergency test</button>
-            </div>
-
-            <div id="chatMessages" class="chat-messages">
-              <div class="msg bot">
-                <div class="msg-meta">Reception AI &bull; Ready</div>
-                <div class="msg-body">
-                  Welcome to Hospital Reception Assistant AI. Tell me what you need—symptoms, doctor slots, directions, or token status—or tap the mic to speak.
-                </div>
-              </div>
-            </div>
-
-            <form id="chatForm" class="chat-input-bar">
-              <button type="button" id="voiceBtn" class="btn btn-outline" title="Speak your query">
-                Mic
-              </button>
-              <input
-                type="text"
-                id="chatInput"
-                placeholder="Ask e.g. 'My knee hurts after falling' or 'Where is ENT?'"
-                autocomplete="off"
-                required
-              />
-              <button type="submit" class="btn btn-primary">Send</button>
-            </form>
-            <div id="voiceStatus" class="voice-status"></div>
+          <div class="header-meta-row">
+            <span class="mode-pill" id="modeBadge"><span class="pulse-dot"></span>Public Privacy Mode</span>
+            <span class="clock-chip mono" id="liveClock">--:--</span>
           </div>
+        </div>
 
-          <!-- Right: Live 5-Stage AI Cycle + Stage 5 Feedback -->
-          <div class="side-stack">
-            <div class="card">
-              <div class="card-head">
-                <div>
-                  <h3>5-Stage AI Operational Cycle</h3>
-                  <p class="muted">Live trace of the agent's last decision</p>
-                </div>
-              </div>
-              <div id="cycleStages" class="cycle-list">
-                <div class="cycle-empty">Send a query to watch the 5-stage loop execute in real time.</div>
-              </div>
-            </div>
+        <div class="stage-metrics">
+          <div class="metric-chip">
+            <span class="m-label">Open Slots</span>
+            <strong id="topOpenSlots" class="mono">--</strong>
+          </div>
+          <div class="metric-chip">
+            <span class="m-label">In Queue</span>
+            <strong id="topActiveTokens" class="mono">--</strong>
+          </div>
+          <label class="voice-pill" title="Read AI responses aloud">
+            <input type="checkbox" id="ttsToggle" />
+            <span class="v-track"><span class="v-thumb"></span></span>
+            <span>Voice Out</span>
+          </label>
+        </div>
+      </header>
 
-            <div class="card" id="feedbackCard">
-              <div class="card-head">
-                <div>
-                  <h3>Stage 5: Verified Feedback Loop</h3>
-                  <p class="muted">Correct a misclassified query to retrain the NLP model immediately.</p>
+      <main class="stage-content">
+        <!-- TAB 1: FLUID AI CONCIERGE -->
+        <section id="tab-chat" class="tab-panel active">
+          <div class="concierge-grid">
+            <div class="glass-panel spotlight-card chat-panel">
+              <div class="orb-banner">
+                <div class="orb-canvas-wrap" id="aiOrbWrap" data-state="idle">
+                  <canvas id="orbCanvas" width="128" height="128" aria-hidden="true"></canvas>
                 </div>
-              </div>
-
-              <div id="feedbackEmpty" class="muted small">
-                Ask the assistant a question first to enable live feedback training.
-              </div>
-
-              <div id="feedbackFormWrap" class="hidden">
-                <div class="fb-meta">
-                  <div><strong>Last Query:</strong> <span id="fbQueryText"></span></div>
-                  <div><strong>Predicted Intent:</strong> <span id="fbPredictedText" class="tag"></span></div>
+                <div class="orb-copy">
+                  <div class="orb-title-row">
+                    <h2>Intelligent Front-Desk Concierge</h2>
+                    <span class="model-pill mono" id="modelStatsBadge">Model Ready</span>
+                  </div>
+                  <p id="orbSubtitle">Speak or type symptoms, locate any wing, verify a doctor, or check a queue token.</p>
                 </div>
-                <div class="form-row">
-                  <label for="fbCorrectSelect">Verified Correct Intent</label>
-                  <select id="fbCorrectSelect"></select>
-                </div>
-                <button type="button" id="fbSubmitBtn" class="btn btn-secondary full-width">
-                  Save Correction &amp; Retrain Agent
+                <button type="button" id="clearChatBtn" class="icon-btn" title="Clear conversation">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
                 </button>
-                <div id="fbStatus" class="inline-alert"></div>
+              </div>
+
+              <div class="quick-chips">
+                <button class="quick-chip" data-query="I have fever and cough since yesterday"><span class="dot d-teal"></span>Fever &amp; cough</button>
+                <button class="quick-chip" data-query="I fell down the stairs and hurt my knee"><span class="dot d-amber"></span>Fall / knee pain</button>
+                <button class="quick-chip" data-query="I have a migraine and feel dizzy"><span class="dot d-violet"></span>Migraine &amp; dizzy</button>
+                <button class="quick-chip" data-query="Where is Cardiology department?"><span class="dot d-sky"></span>Locate Cardiology</button>
+                <button class="quick-chip" data-query="Is Dr. Ananya Rao available?"><span class="dot d-emerald"></span>Dr. Ananya Rao</button>
+                <button class="quick-chip" data-query="What are hospital visiting hours and fees?"><span class="dot d-slate"></span>Hours &amp; fees</button>
+                <button class="quick-chip chip-emergency" data-query="Severe chest pain and cannot breathe"><span class="dot d-red"></span>Emergency Triage</button>
+              </div>
+
+              <div id="chatMessages" class="chat-messages">
+                <div class="msg bot">
+                  <div class="msg-avatar" aria-hidden="true">AI</div>
+                  <div class="msg-bubble">
+                    <div class="msg-meta">Hospital Reception Assistant AI &bull; Ready</div>
+                    <div class="msg-body">
+                      Welcome! Describe your symptoms, ask for a specialist or wing directions, check a token like <strong>GEN-001</strong>, or tap <strong>Mic</strong> to speak once and auto-send.
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="voiceWaveBar" class="voice-wave-bar hidden">
+                <div class="eq-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+                <span id="voiceLivePreview" class="voice-live-text">Listening... speak clearly</span>
+                <button type="button" id="voiceDoneBtn" class="btn btn-primary btn-sm">Send Now</button>
+              </div>
+
+              <form id="chatForm" class="chat-input-bar">
+                <button type="button" id="voiceBtn" class="btn btn-mic" title="Speak once to auto-send">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                  <span>Mic</span>
+                </button>
+                <input type="text" id="chatInput" placeholder="Ask anything... (Press '/' to focus or ⌘K for shortcuts)" maxlength="500" autocomplete="off" required />
+                <button type="submit" class="btn btn-primary btn-send">
+                  <span>Send</span>
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                </button>
+              </form>
+              <div id="voiceStatus" class="voice-status"></div>
+            </div>
+
+            <div class="side-stack">
+              <div class="glass-panel spotlight-card">
+                <div class="panel-head">
+                  <div>
+                    <h3>5-Stage AI Operational Loop</h3>
+                    <p class="muted small">Live perceive &rarr; decide &rarr; act telemetry</p>
+                  </div>
+                  <span class="latency-badge mono" id="cycleLatencyBadge">Standby</span>
+                </div>
+
+                <div id="confidenceMeterWrap" class="conf-meter hidden">
+                  <div class="conf-top">
+                    <span id="confIntentText">Intent</span>
+                    <strong id="confPctText" class="mono">0%</strong>
+                  </div>
+                  <div class="conf-track">
+                    <div id="confFill" class="conf-fill" style="width:0%"></div>
+                  </div>
+                </div>
+
+                <div id="cycleStages" class="pipeline-list">
+                  <div class="pipeline-idle">
+                    <div class="idle-nodes"><span>01</span><span>02</span><span>03</span><span>04</span><span>05</span></div>
+                    <p>Send a text or voice query to watch <strong>Input &rarr; Processing &rarr; Decision &rarr; Action &rarr; Feedback</strong> fire live.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="glass-panel spotlight-card">
+                <div class="panel-head">
+                  <div>
+                    <h3>Stage 5: Live Model Retraining</h3>
+                    <p class="muted small">Verify or teach the NLP classifier on the spot.</p>
+                  </div>
+                </div>
+
+                <div id="feedbackEmpty" class="empty-subtle">Send a query first to verify routing or submit a correction.</div>
+
+                <div id="feedbackFormWrap" class="hidden">
+                  <div class="fb-box">
+                    <div class="fb-q"><strong>Query:</strong> <span id="fbQueryText"></span></div>
+                    <div class="fb-row"><span>Predicted:</span> <span id="fbPredictedText" class="tag"></span></div>
+                  </div>
+
+                  <div class="fb-btn-row">
+                    <button type="button" id="fbThumbsUpBtn" class="btn btn-soft-ok btn-sm full-width">Accurate</button>
+                    <button type="button" id="fbOpenEditBtn" class="btn btn-outline btn-sm full-width">Teach Correction</button>
+                  </div>
+
+                  <div id="fbEditorWrap" class="fb-editor hidden">
+                    <div class="field-group">
+                      <label for="fbCorrectSelect">Verified Intent Category</label>
+                      <select id="fbCorrectSelect"></select>
+                    </div>
+                    <button type="button" id="fbSubmitBtn" class="btn btn-primary full-width">Save &amp; Retrain Immediately</button>
+                  </div>
+                  <div id="fbStatus" class="inline-alert"></div>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- TAB 2: FAST REGISTRATION -->
-      <section id="tab-register" class="tab-panel">
-        <div class="two-col">
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>Fast Digital Patient Registration</h2>
-                <p class="muted">Validated onboarding with zero form errors and instant Patient ID.</p>
+        <!-- TAB 2: FAST CHECK-IN & 3D HOLOGRAPHIC PASS -->
+        <section id="tab-register" class="tab-panel">
+          <div class="two-col checkin-grid">
+            <div class="glass-panel spotlight-card">
+              <div class="panel-head">
+                <div>
+                  <h2>Fast Digital Patient Check-In</h2>
+                  <p class="muted small">Watch your metallic digital pass generate live as you type.</p>
+                </div>
+                <div class="head-right-row">
+                  <span class="progress-pill mono" id="intakeProgressPill">0% Ready</span>
+                  <button type="button" id="fillDemoPatientBtn" class="btn btn-outline btn-sm">Auto-Fill Demo</button>
+                </div>
               </div>
+
+              <form id="registerForm" class="form-grid" novalidate>
+                <div class="field-group span-2">
+                  <label for="regName">Full Name</label>
+                  <input type="text" id="regName" placeholder="e.g. Aarav Sharma" maxlength="80" required />
+                </div>
+
+                <div class="field-group">
+                  <label for="regAge">Age (Years)</label>
+                  <input type="number" id="regAge" min="0" max="120" placeholder="21" required />
+                </div>
+
+                <div class="field-group">
+                  <label>Gender</label>
+                  <div class="seg-group" id="genderSeg">
+                    <button type="button" class="seg-btn" data-val="Male">Male</button>
+                    <button type="button" class="seg-btn" data-val="Female">Female</button>
+                    <button type="button" class="seg-btn" data-val="Other">Other</button>
+                  </div>
+                  <input type="hidden" id="regGender" required />
+                </div>
+
+                <div class="field-group">
+                  <div class="label-row">
+                    <label for="regPhone">Mobile Number</label>
+                    <span class="digit-counter mono" id="phoneCount">0/10</span>
+                  </div>
+                  <input type="tel" id="regPhone" maxlength="10" inputmode="numeric" placeholder="9876543210" required />
+                </div>
+
+                <div class="field-group">
+                  <div class="label-row">
+                    <label for="regEmergency">Emergency Contact</label>
+                    <span class="digit-counter mono" id="emgCount">0/10</span>
+                  </div>
+                  <input type="tel" id="regEmergency" maxlength="10" inputmode="numeric" placeholder="9123456789" required />
+                </div>
+
+                <div class="field-group span-2">
+                  <label>Blood Group</label>
+                  <div class="blood-grid" id="bloodGrid">
+                    <button type="button" class="blood-chip" data-val="A+">A+</button>
+                    <button type="button" class="blood-chip" data-val="A-">A-</button>
+                    <button type="button" class="blood-chip" data-val="B+">B+</button>
+                    <button type="button" class="blood-chip" data-val="B-">B-</button>
+                    <button type="button" class="blood-chip" data-val="AB+">AB+</button>
+                    <button type="button" class="blood-chip" data-val="AB-">AB-</button>
+                    <button type="button" class="blood-chip" data-val="O+">O+</button>
+                    <button type="button" class="blood-chip" data-val="O-">O-</button>
+                    <button type="button" class="blood-chip" data-val="Unknown">?</button>
+                  </div>
+                  <input type="hidden" id="regBlood" required />
+                </div>
+
+                <label class="consent-box span-2">
+                  <input type="checkbox" id="regConsent" checked />
+                  <span>I consent to digital intake for appointment scheduling. My data is hidden from public screens and erasable anytime (DPDP Act 2023).</span>
+                </label>
+
+                <div class="span-2">
+                  <button type="submit" class="btn btn-primary btn-lg full-width">Issue Digital Patient Pass</button>
+                </div>
+              </form>
+              <div id="regAlert" class="inline-alert"></div>
             </div>
 
-            <form id="registerForm" class="form-grid">
-              <div class="form-row span-2">
-                <label for="regName">Full Name</label>
-                <input type="text" id="regName" placeholder="e.g. Aarav Sharma" required />
+            <div class="side-stack">
+              <div class="holo-stage">
+                <div class="holo-card" id="liveHoloCard">
+                  <div class="holo-glare" aria-hidden="true"></div>
+                  <div class="holo-top">
+                    <div>
+                      <span class="holo-kicker" id="holoStatusKicker">LIVE PASS PREVIEW</span>
+                      <div class="holo-id mono" id="holoCode">PAT-NEW</div>
+                    </div>
+                    <div class="holo-blood" id="holoBlood">--</div>
+                  </div>
+                  <div class="holo-name" id="holoName">Your Name Here</div>
+                  <div class="holo-meta-grid">
+                    <div><span>AGE / SEX</span><strong id="holoAgeSex">-- / --</strong></div>
+                    <div><span>MOBILE</span><strong id="holoPhone" class="mono">••••••••••</strong></div>
+                    <div><span>EMERGENCY</span><strong id="holoEmergency" class="mono">••••••••••</strong></div>
+                  </div>
+                  <div class="holo-barcode" aria-hidden="true"></div>
+                  <div class="holo-footer">
+                    <span>HOSPITAL RECEPTION AI &bull; ENCRYPTED PASS</span>
+                    <span id="holoVerifiedTag" class="mono">DRAFT</span>
+                  </div>
+                </div>
+
+                <div id="issuedPassActions" class="issued-actions hidden">
+                  <button type="button" id="goToBookingBtn" class="btn btn-primary full-width">Proceed to Smart Booking &rarr;</button>
+                  <button type="button" id="hidePassBtn" class="btn btn-outline">Reset Pass</button>
+                </div>
               </div>
 
-              <div class="form-row">
-                <label for="regAge">Age</label>
-                <input type="number" id="regAge" min="0" max="120" placeholder="e.g. 24" required />
-              </div>
+              <div class="glass-panel spotlight-card">
+                <div id="publicPrivacyPanel">
+                  <div class="panel-head compact">
+                    <div class="shield-row">
+                      <span class="shield-badge" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                      </span>
+                      <div>
+                        <h3>Privacy Shield Active</h3>
+                        <p class="muted small">Other patients' records are hidden in Public Mode.</p>
+                      </div>
+                    </div>
+                    <button type="button" id="openStaffFromRegBtn" class="btn btn-outline btn-sm">Staff PIN</button>
+                  </div>
 
-              <div class="form-row">
-                <label for="regGender">Gender</label>
-                <select id="regGender" required>
-                  <option value="">Select</option>
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
+                  <details class="erasure-drawer">
+                    <summary>
+                      <span>Right to Erasure — Delete My Record</span>
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>
+                    </summary>
+                    <form id="selfEraseForm" class="erasure-inner">
+                      <p class="muted small">Verify your Patient ID and registered 10-digit mobile to permanently erase your data and release booked slots.</p>
+                      <div class="form-grid">
+                        <div class="field-group">
+                          <label for="erasePatientCode">Patient ID</label>
+                          <input type="text" id="erasePatientCode" placeholder="PAT-1001" required />
+                        </div>
+                        <div class="field-group">
+                          <label for="erasePhone">Registered Mobile</label>
+                          <input type="tel" id="erasePhone" maxlength="10" inputmode="numeric" placeholder="9876543210" required />
+                        </div>
+                      </div>
+                      <button type="submit" class="btn btn-danger-ghost btn-sm full-width">Verify &amp; Permanently Erase Record</button>
+                      <div id="eraseAlert" class="inline-alert"></div>
+                    </form>
+                  </details>
+                </div>
 
-              <div class="form-row">
-                <label for="regPhone">Mobile Number (10 digits)</label>
-                <input type="tel" id="regPhone" maxlength="10" placeholder="9876543210" required />
+                <div id="staffDirectoryPanel" class="hidden">
+                  <div class="panel-head compact">
+                    <div>
+                      <h3>Staff Patient Directory</h3>
+                      <p class="muted small">Click Patient ID to book, or Delete to erase permanently.</p>
+                    </div>
+                    <input type="text" id="staffPatientSearch" class="search-sm" placeholder="Search name / ID..." />
+                  </div>
+                  <div class="table-wrap">
+                    <table>
+                      <thead>
+                        <tr><th>ID</th><th>Name</th><th>Age/Sex</th><th>Phone</th><th>Blood</th><th>Action</th></tr>
+                      </thead>
+                      <tbody id="recentPatientsBody">
+                        <tr><td colspan="6" class="muted center">No patients registered yet.</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
-
-              <div class="form-row">
-                <label for="regBlood">Blood Group</label>
-                <select id="regBlood" required>
-                  <option value="">Select</option>
-                  <option value="A+">A+</option>
-                  <option value="A-">A-</option>
-                  <option value="B+">B+</option>
-                  <option value="B-">B-</option>
-                  <option value="AB+">AB+</option>
-                  <option value="AB-">AB-</option>
-                  <option value="O+">O+</option>
-                  <option value="O-">O-</option>
-                  <option value="Unknown">Unknown</option>
-                </select>
-              </div>
-
-              <div class="form-row span-2">
-                <label for="regEmergency">Emergency Contact (10 digits)</label>
-                <input type="tel" id="regEmergency" maxlength="10" placeholder="9123456789" required />
-              </div>
-
-              <div class="span-2">
-                <button type="submit" class="btn btn-primary full-width">Register &amp; Generate Patient ID</button>
-              </div>
-            </form>
-
-            <div id="regAlert" class="inline-alert"></div>
-
-            <div id="patientIdCard" class="id-card hidden">
-              <div class="id-card-top">
-                <span class="id-badge">DIGITAL PATIENT ID</span>
-                <strong id="issuedCode">PAT-1001</strong>
-              </div>
-              <div class="id-card-body" id="issuedDetails"></div>
-              <button type="button" id="goToBookingBtn" class="btn btn-secondary full-width">
-                Proceed to Smart Booking &rarr;
-              </button>
             </div>
           </div>
+        </section>
 
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h3>Recently Registered Patients</h3>
-                <p class="muted">Click any Patient ID to auto-fill Smart Booking.</p>
+        <!-- TAB 3: SMART BOOKING & QR BOARDING PASS -->
+        <section id="tab-booking" class="tab-panel">
+          <div class="two-col booking-grid">
+            <div class="glass-panel spotlight-card">
+              <div class="panel-head">
+                <div>
+                  <h2>Smart Conflict-Free Slot Booking</h2>
+                  <p class="muted small">Atomic SQLite locking guarantees zero double-bookings.</p>
+                </div>
+                <span id="slotsCountLabel" class="model-pill mono">-- open</span>
               </div>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Patient ID</th>
-                    <th>Name</th>
-                    <th>Age/Sex</th>
-                    <th>Phone</th>
-                    <th>Blood</th>
-                  </tr>
-                </thead>
-                <tbody id="recentPatientsBody">
-                  <tr><td colspan="5" class="muted center">No patients registered yet.</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
 
-      <!-- TAB 3: SMART BOOKING & TOKEN SLIP -->
-      <section id="tab-booking" class="tab-panel">
-        <div class="two-col">
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h2>Smart Conflict-Free Slot Booking</h2>
-                <p class="muted">Locked slots cannot be double-booked. Tokens generate automatically.</p>
-              </div>
-            </div>
-
-            <div class="form-grid">
-              <div class="form-row span-2">
-                <label for="bookPatientInput">Patient ID (PAT-XXXX) or Registered Phone</label>
+              <div class="field-group">
+                <label for="bookPatientInput">Patient ID (PAT-XXXX) or Registered Mobile</label>
                 <div class="input-with-btn">
                   <input type="text" id="bookPatientInput" placeholder="e.g. PAT-1001 or 9876543210" />
                   <button type="button" id="lookupPatientBtn" class="btn btn-outline">Verify</button>
                 </div>
-                <div id="patientVerifyStatus" class="small muted"></div>
+                <div id="patientVerifyStatus" class="verify-line muted small"></div>
               </div>
 
-              <div class="form-row span-2">
-                <label for="bookDeptSelect">Department</label>
-                <select id="bookDeptSelect"></select>
+              <div class="field-group">
+                <label>Select Specialty Department</label>
+                <div id="deptPills" class="dept-pills"></div>
               </div>
 
-              <div class="form-row span-2">
-                <label for="bookSymptoms">Symptoms / Visit Reason (optional)</label>
-                <input type="text" id="bookSymptoms" placeholder="e.g. Routine checkup, knee pain, fever" />
+              <div class="field-group">
+                <label for="bookSymptoms">Symptoms / Visit Note (optional)</label>
+                <input type="text" id="bookSymptoms" maxlength="250" placeholder="e.g. Fever since 2 days, knee sprain" />
               </div>
+
+              <div id="slotsGrid" class="doctor-slot-groups"></div>
+              <div id="selectedSlotSummary" class="selected-banner hidden"></div>
+
+              <button type="button" id="confirmBookingBtn" class="btn btn-primary btn-lg full-width" disabled>
+                Confirm Slot &amp; Generate Queue Token
+              </button>
+              <div id="bookAlert" class="inline-alert"></div>
             </div>
 
-            <div class="slots-section">
-              <div class="slots-header">
-                <h3>Available Doctor Slots</h3>
-                <span id="slotsCountLabel" class="muted small"></span>
+            <div class="glass-panel spotlight-card ticket-stage">
+              <div class="panel-head">
+                <div>
+                  <h3>OPD Boarding Pass &amp; Queue Token</h3>
+                  <p class="muted small">Ready to print with QR badge &amp; room directions.</p>
+                </div>
+                <button type="button" id="printSlipBtn" class="btn btn-outline btn-sm hidden">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                  <span>Print Slip</span>
+                </button>
               </div>
-              <div id="slotsGrid" class="slots-grid"></div>
+
+              <div id="receiptEmpty" class="empty-ticket">
+                <div class="ticket-ghost-icon" aria-hidden="true">
+                  <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2M13 17v2M13 11v2"/></svg>
+                </div>
+                <p>Verify a patient and lock any available doctor slot to generate a perforated boarding pass with directions.</p>
+              </div>
+
+              <div id="receiptCard" class="boarding-pass hidden"></div>
             </div>
-
-            <div id="selectedSlotSummary" class="selected-banner hidden"></div>
-
-            <button type="button" id="confirmBookingBtn" class="btn btn-primary full-width" disabled>
-              Confirm Appointment &amp; Issue Queue Token
-            </button>
-            <div id="bookAlert" class="inline-alert"></div>
           </div>
+        </section>
 
-          <!-- Generated Token Slip Preview -->
-          <div class="card">
-            <div class="card-head">
+        <!-- TAB 4: INTERACTIVE FLOOR BLUEPRINT -->
+        <section id="tab-wayfinding" class="tab-panel">
+          <div class="glass-panel spotlight-card">
+            <div class="panel-head">
               <div>
-                <h3>Visit Slip &amp; Queue Token</h3>
-                <p class="muted">Actuator output: digital slip ready to print for the patient.</p>
+                <h2>Interactive Hospital Wayfinding Blueprint</h2>
+                <p class="muted small">Click any glowing wing on the map or department card to trace the live animated route from Main Reception.</p>
               </div>
-              <button type="button" id="printSlipBtn" class="btn btn-outline hidden">Print Slip</button>
+              <input type="text" id="wayfindingSearch" class="search-sm" placeholder="Search department or floor..." />
             </div>
 
-            <div id="receiptEmpty" class="empty-box">
-              Confirm a slot on the left to generate a live queue token and printable visit slip with directions.
+            <div class="floor-pills" id="floorPills">
+              <button type="button" class="floor-pill active" data-floor="all">All Floors</button>
+              <button type="button" class="floor-pill" data-floor="Ground Floor">Ground Floor</button>
+              <button type="button" class="floor-pill" data-floor="1st Floor">1st Floor</button>
+              <button type="button" class="floor-pill" data-floor="2nd Floor">2nd Floor</button>
+              <button type="button" class="floor-pill" data-floor="3rd Floor">3rd Floor</button>
             </div>
 
-            <div id="receiptCard" class="receipt-card hidden"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB 4: AUTO WAYFINDING -->
-      <section id="tab-wayfinding" class="tab-panel">
-        <div class="card">
-          <div class="card-head">
-            <div>
-              <h2>Automated Hospital Wayfinding</h2>
-              <p class="muted">Verified floor, wing, room numbers, hours, and turn-by-turn routes from the main lobby.</p>
-            </div>
-            <input type="text" id="wayfindingSearch" class="search-input" placeholder="Search department or floor..." />
-          </div>
-          <div id="wayfindingGrid" class="wayfinding-grid"></div>
-        </div>
-      </section>
-
-      <!-- TAB 5: LIVE QUEUE & PEAS METRICS -->
-      <section id="tab-dashboard" class="tab-panel">
-        <!-- KPI Strip -->
-        <div class="kpi-grid">
-          <div class="kpi-card">
-            <span class="kpi-label">Registered Patients</span>
-            <strong id="dashPatients">0</strong>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Confirmed Bookings</span>
-            <strong id="dashBookings">0</strong>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Open Doctor Slots</span>
-            <strong id="dashOpenSlots">0</strong>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">AI Queries Handled</span>
-            <strong id="dashQueries">0</strong>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Avg AI Latency</span>
-            <strong id="dashAvgMs">0 ms</strong>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-label">Feedback Retrains</span>
-            <strong id="dashFeedback">0</strong>
-          </div>
-        </div>
-
-        <!-- Token Lookup + Live Department Queue -->
-        <div class="two-col">
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h3>Live Department Queue Board</h3>
-                <p class="muted">Real-time active tokens, open slots, and estimated wait times.</p>
+            <div class="blueprint-frame">
+              <div class="blueprint-hud">
+                <div>
+                  <span class="hud-kicker">LIVE WAYFINDING ROUTE</span>
+                  <strong id="mapFloorTitle">Select any Wing or Department to Trace Path</strong>
+                </div>
+                <div class="hud-right">
+                  <span id="mapWalkBadge" class="walk-pill mono hidden">~1 min walk</span>
+                  <span id="mapRouteBanner" class="route-pill">Start: Main Reception Lobby (GF)</span>
+                  <button type="button" id="mapQuickBookBtn" class="btn btn-primary btn-sm hidden">Book Here &rarr;</button>
+                </div>
               </div>
-              <button type="button" id="refreshDashBtn" class="btn btn-outline">Refresh</button>
+
+              <svg id="hospitalFloorSvg" viewBox="0 0 860 276" class="floor-svg" role="img" aria-label="Hospital Wing Blueprint">
+                <defs>
+                  <filter id="neonGlow" x="-20%" y="-20%" width="140%" height="140%">
+                    <feGaussianBlur stdDeviation="3" result="blur"/>
+                    <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                  </filter>
+                </defs>
+                <rect class="svg-shell" x="10" y="10" width="840" height="256" rx="22" stroke-width="1.8"/>
+                <rect class="svg-corridor" x="276" y="100" width="308" height="48" rx="12"/>
+                <text class="svg-corridor-txt" x="430" y="128" text-anchor="middle" font-size="11" font-weight="700" letter-spacing="0.06em">CENTRAL ATRIUM &bull; ELEVATORS A / B</text>
+
+                <g class="map-zone clickable-zone" data-wing="North Wing">
+                  <rect x="276" y="24" width="308" height="62" rx="14" stroke-width="1.8"/>
+                  <text class="zone-title" x="430" y="49" text-anchor="middle" font-size="13" font-weight="700">NORTH WING</text>
+                  <text class="zone-sub" x="430" y="68" text-anchor="middle" font-size="11">2F Cardiology &bull; 3F Neurology</text>
+                </g>
+
+                <g class="map-zone clickable-zone" data-wing="West Wing">
+                  <rect x="26" y="24" width="230" height="192" rx="14" stroke-width="1.8"/>
+                  <text class="zone-title" x="141" y="106" text-anchor="middle" font-size="13" font-weight="700">WEST WING</text>
+                  <text class="zone-sub" x="141" y="126" text-anchor="middle" font-size="11">1F Orthopedics &amp; X-Ray</text>
+                  <text class="zone-sub" x="141" y="144" text-anchor="middle" font-size="10">Ramp &amp; Elevator B Access</text>
+                </g>
+
+                <g class="map-zone clickable-zone" data-wing="East Wing">
+                  <rect x="604" y="24" width="230" height="192" rx="14" stroke-width="1.8"/>
+                  <text class="zone-title" x="719" y="98" text-anchor="middle" font-size="13" font-weight="700">EAST WING</text>
+                  <text class="zone-sub" x="719" y="118" text-anchor="middle" font-size="11">GF General Medicine</text>
+                  <text class="zone-sub" x="719" y="136" text-anchor="middle" font-size="11">1F Pediatrics &bull; 3F Dermatology</text>
+                </g>
+
+                <g class="map-zone zone-emergency clickable-zone" data-wing="South Entrance">
+                  <rect x="276" y="162" width="148" height="54" rx="14" stroke-width="1.8"/>
+                  <text class="zone-title-emg" x="350" y="184" text-anchor="middle" font-size="11.5" font-weight="700">SOUTH ENTRANCE</text>
+                  <text class="zone-sub-emg" x="350" y="202" text-anchor="middle" font-size="10.5">GF Emergency 24/7</text>
+                </g>
+
+                <g class="map-zone clickable-zone" data-wing="South Wing">
+                  <rect x="436" y="162" width="148" height="54" rx="14" stroke-width="1.8"/>
+                  <text class="zone-title" x="510" y="184" text-anchor="middle" font-size="11.5" font-weight="700">SOUTH WING</text>
+                  <text class="zone-sub" x="510" y="202" text-anchor="middle" font-size="10.5">2F ENT &amp; Audiology</text>
+                </g>
+
+                <path id="animatedRoutePath" class="route-path hidden" d="" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" filter="url(#neonGlow)"/>
+                <circle id="routeDestDot" class="route-dot hidden" cx="430" cy="124" r="6" filter="url(#neonGlow)"/>
+
+                <g>
+                  <rect x="320" y="228" width="220" height="26" rx="13" fill="#0d9488"/>
+                  <text x="430" y="245" text-anchor="middle" font-size="10.5" font-weight="800" fill="#ffffff" letter-spacing="0.06em">YOU ARE HERE: RECEPTION</text>
+                </g>
+              </svg>
             </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Department</th>
-                    <th>Location</th>
-                    <th>Waiting</th>
-                    <th>Open Slots</th>
-                    <th>Est. Wait</th>
-                  </tr>
-                </thead>
-                <tbody id="queueTableBody"></tbody>
-              </table>
-            </div>
+
+            <div id="wayfindingGrid" class="wayfinding-grid"></div>
+          </div>
+        </section>
+
+        <!-- TAB 5: LIVE COMMAND CENTER -->
+        <section id="tab-dashboard" class="tab-panel">
+          <div class="kpi-grid">
+            <div class="kpi-tile kpi-teal spotlight-card"><span>Patients Registered</span><strong id="dashPatients" class="mono">0</strong></div>
+            <div class="kpi-tile kpi-sky spotlight-card"><span>Active Bookings</span><strong id="dashBookings" class="mono">0</strong></div>
+            <div class="kpi-tile kpi-emerald spotlight-card"><span>Open Doctor Slots</span><strong id="dashOpenSlots" class="mono">0</strong></div>
+            <div class="kpi-tile kpi-violet spotlight-card"><span>AI Queries Handled</span><strong id="dashQueries" class="mono">0</strong></div>
+            <div class="kpi-tile kpi-amber spotlight-card"><span>Avg AI Latency</span><strong id="dashAvgMs" class="mono">0 ms</strong></div>
+            <div class="kpi-tile kpi-rose spotlight-card"><span>Feedback Retrains</span><strong id="dashFeedback" class="mono">0</strong></div>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h3>Quick Token Lookup &amp; Reprint</h3>
-                <p class="muted">Enter a token like <code>GEN-001</code> to view details or reprint the slip.</p>
+          <div class="two-col">
+            <div class="glass-panel spotlight-card">
+              <div class="panel-head">
+                <div>
+                  <h3>Live Department Queue &amp; Capacity</h3>
+                  <p class="muted small">Real-time open slot availability and estimated wait times.</p>
+                </div>
+                <button type="button" id="refreshDashBtn" class="btn btn-outline btn-sm">Refresh</button>
               </div>
-            </div>
-            <div class="input-with-btn">
-              <input type="text" id="tokenLookupInput" placeholder="Enter token (e.g. GEN-001)" />
-              <button type="button" id="tokenLookupBtn" class="btn btn-primary">Search</button>
-            </div>
-            <div id="tokenLookupResult" class="lookup-result"></div>
-
-            <div class="peas-box">
-              <h4>PEAS Architecture Active Status</h4>
-              <ul>
-                <li><strong>P (Performance):</strong> Verified DB info, conflict-free slots, sub-50ms routing</li>
-                <li><strong>E (Environment):</strong> Lobby kiosk, 8 care units, 10 doctors, SQLite data core</li>
-                <li><strong>A (Actuators):</strong> Screen + voice replies, tokens, wayfinding, printed slips</li>
-                <li><strong>S (Sensors):</strong> Touch/keyboard UI, Web Speech mic, live database feeds</li>
-              </ul>
-            </div>
-          </div>
-        </div>
-
-        <!-- Recent Appointments & Feedback History -->
-        <div class="two-col">
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h3>Recent Bookings &amp; Queue Tokens</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Department</th><th>Waiting</th><th>Slot Capacity</th><th>Est. Wait</th></tr>
+                  </thead>
+                  <tbody id="queueTableBody"></tbody>
+                </table>
               </div>
             </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Token</th>
-                    <th>Patient</th>
-                    <th>Department</th>
-                    <th>Doctor &amp; Room</th>
-                    <th>Slot</th>
-                    <th>Slip</th>
-                  </tr>
-                </thead>
-                <tbody id="recentApptsBody">
-                  <tr><td colspan="6" class="muted center">No appointments booked yet.</td></tr>
-                </tbody>
-              </table>
+
+            <div class="glass-panel spotlight-card">
+              <div class="panel-head">
+                <div>
+                  <h3>Quick Token Lookup &amp; PEAS Matrix</h3>
+                  <p class="muted small">Check token location (patient identity masked in Public Mode).</p>
+                </div>
+              </div>
+              <div class="input-with-btn">
+                <input type="text" id="tokenLookupInput" placeholder="Enter token (e.g. GEN-001)" />
+                <button type="button" id="tokenLookupBtn" class="btn btn-primary">Search</button>
+              </div>
+              <div id="tokenLookupResult" class="lookup-result"></div>
+
+              <div class="peas-grid">
+                <div class="peas-tile"><span class="peas-letter">P</span><div><strong>Performance</strong><p>Sub-10ms NLP routing, zero double-booking, privacy-first.</p></div></div>
+                <div class="peas-tile"><span class="peas-letter">E</span><div><strong>Environment</strong><p>Hospital lobby kiosk, 8 care units, 10 doctors, RBAC DB.</p></div></div>
+                <div class="peas-tile"><span class="peas-letter">A</span><div><strong>Actuators</strong><p>Voice + text replies, QR boarding passes, animated map.</p></div></div>
+                <div class="peas-tile"><span class="peas-letter">S</span><div><strong>Sensors</strong><p>Touch forms, single-shot speech mic, live SQLite feeds.</p></div></div>
+              </div>
             </div>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <div>
-                <h3>Stage 5 Feedback Learning Log</h3>
-                <p class="muted">Verified human corrections folded into the ML model.</p>
+          <div class="two-col">
+            <div class="glass-panel spotlight-card">
+              <div class="panel-head">
+                <div>
+                  <h3 id="apptsTableTitle">Lobby Token Board (Anonymized)</h3>
+                  <p class="muted small" id="apptsTableSubtitle">Patient names and admin controls are hidden in Public Mode.</p>
+                </div>
+                <button type="button" id="clearCancelledBtn" class="btn btn-danger-ghost btn-sm hidden">Clear Cancelled</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead id="recentApptsHead"></thead>
+                  <tbody id="recentApptsBody">
+                    <tr><td colspan="5" class="muted center">No appointments booked yet.</td></tr>
+                  </tbody>
+                </table>
               </div>
             </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Query</th>
-                    <th>Predicted</th>
-                    <th>Corrected To</th>
-                  </tr>
-                </thead>
-                <tbody id="feedbackLogBody">
-                  <tr><td colspan="3" class="muted center">No feedback corrections submitted yet.</td></tr>
-                </tbody>
-              </table>
+
+            <div class="glass-panel spotlight-card">
+              <div class="panel-head">
+                <div>
+                  <h3>Stage 5 Feedback Learning Log</h3>
+                  <p class="muted small">Verified human corrections folded directly into the ML pipeline.</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Query</th><th>Predicted</th><th>Corrected To</th></tr>
+                  </thead>
+                  <tbody id="feedbackLogBody">
+                    <tr><td colspan="3" class="muted center">No feedback corrections submitted yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
-    </main>
+        </section>
+      </main>
+    </div>
   </div>
 
-  <!-- Dedicated Print-Only Visit Slip Container -->
+  <!-- Spotlight Command Palette Modal (Cmd+K) -->
+  <div id="cmdModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-label="Command Palette">
+    <div class="cmd-card">
+      <div class="cmd-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="cmdSearchInput" placeholder="Jump to any department, doctor, or action..." autocomplete="off" />
+        <kbd>ESC</kbd>
+      </div>
+      <div id="cmdResultsList" class="cmd-results"></div>
+    </div>
+  </div>
+
+  <!-- Staff PIN Modal -->
+  <div id="staffModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="staffModalTitle">
+    <div class="modal-card">
+      <div class="panel-head compact">
+        <div>
+          <h3 id="staffModalTitle">Unlock Reception Staff Mode</h3>
+          <p class="muted small">Enter desk PIN to manage patients, delete cancelled slots, or cancel bookings.</p>
+        </div>
+        <button type="button" id="closeStaffModalBtn" class="icon-btn" aria-label="Close">&times;</button>
+      </div>
+      <form id="staffLoginForm">
+        <div class="field-group">
+          <label for="staffPinInput">Reception Desk PIN</label>
+          <input type="password" id="staffPinInput" inputmode="numeric" maxlength="10" placeholder="Enter PIN (Demo: 1234)" required />
+        </div>
+        <div id="staffLoginAlert" class="inline-alert"></div>
+        <div class="modal-actions">
+          <button type="button" id="cancelStaffModalBtn" class="btn btn-outline">Cancel</button>
+          <button type="submit" class="btn btn-primary">Unlock Controls</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container no-print" aria-live="polite"></div>
   <div id="printContainer" class="print-only"></div>
 
-  <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script src="{{ url_for('static', filename='app.js', v='5') }}"></script>
 </body>
 </html>
